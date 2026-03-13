@@ -52,10 +52,12 @@ test:
 deploy:
   stage: deploy
   <<: *default
-  when: manual
   rules:
-     - if: '$CI_COMMIT_BRANCH == "master"'
-     - if: '$CI_COMMIT_BRANCH == "develop"'
+    - if: '$CI_COMMIT_BRANCH == "master"'
+      when: manual
+    - if: '$CI_COMMIT_BRANCH == "develop"'
+      when: manual
+    - when: never
   script:
     - echo "Starting deploy (choose Docker registry or SSH by setting CI variables)"
 
@@ -80,7 +82,4 @@ deploy:
   environment:
     name: production
     url: https://example.com
-
-  only:
-    - main
 
