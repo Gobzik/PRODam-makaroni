@@ -97,12 +97,14 @@ debug_ssh:
   rules:
     - when: manual
   script:
-    - apk add --no-cache openssh-client bash ca-certificates || true
+    - apk add --no-cache openssh-client bash ca-certificates curl || true
     - export HOME=/root
     - mkdir -p "$HOME/.ssh"
     - if [ -n "$DEPLOY_SSH_PRIVATE_KEY" ]; then printf "%s\n" "$DEPLOY_SSH_PRIVATE_KEY" > "$HOME/.ssh/id_rsa" && chmod 600 "$HOME/.ssh/id_rsa"; fi
+    - echo "Runner egress (public) IP: "
+    - curl -s https://ifconfig.co || true
     - echo "Testing SSH connectivity to $DEPLOY_HOST:$DEPLOY_PORT as $DEPLOY_USER"
-    - ssh -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=no -p "${DEPLOY_PORT:-22}" "${DEPLOY_USER}@${DEPLOY_HOST}" 'echo SSH_OK; uname -a' || echo "SSH connection failed or timed out"
+    - ssh -o BatchMode=yes -o ConnectTimeout=20 -o StrictHostKeyChecking=no -p "${DEPLOY_PORT:-22}" "${DEPLOY_USER}@${DEPLOY_HOST}" 'echo SSH_OK; uname -a' || echo "SSH connection failed or timed out"
 
 network_debug:
   stage: .pre
@@ -110,7 +112,9 @@ network_debug:
   rules:
     - when: manual
   script:
-    - apk add --no-cache openbsd-netcat iputils bind-tools traceroute || true
+    - apk add --no-cache openbsd-netcat iputils bind-tools traceroute curl || true
+    - echo "Runner egress (public) IP: "
+    - curl -s https://ifconfig.co || true
     - echo "Checking DNS resolution for $DEPLOY_HOST"
     - if [ -n "$DEPLOY_HOST" ]; then nslookup "$DEPLOY_HOST" || dig +short "$DEPLOY_HOST" || true; else echo 'DEPLOY_HOST not set'; fi
     - echo "Pinging $DEPLOY_HOST (4 packets)"
