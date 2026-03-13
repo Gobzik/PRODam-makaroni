@@ -91,39 +91,6 @@ deploy:
     name: production
     url: https://example.com
 
-debug_ssh:
-  stage: .pre
-  image: alpine:3.18
-  rules:
-    - when: manual
-  script:
-    - apk add --no-cache openssh-client bash ca-certificates curl || true
-    - export HOME=/root
-    - mkdir -p "$HOME/.ssh"
-    - if [ -n "$DEPLOY_SSH_PRIVATE_KEY" ]; then printf "%s\n" "$DEPLOY_SSH_PRIVATE_KEY" > "$HOME/.ssh/id_rsa" && chmod 600 "$HOME/.ssh/id_rsa"; fi
-    - echo "Runner egress (public) IP: "
-    - curl -s https://ifconfig.co || true
-    - echo "Testing SSH connectivity to $DEPLOY_HOST:$DEPLOY_PORT as $DEPLOY_USER"
-    - ssh -o BatchMode=yes -o ConnectTimeout=20 -o StrictHostKeyChecking=no -p "${DEPLOY_PORT:-22}" "${DEPLOY_USER}@${DEPLOY_HOST}" 'echo SSH_OK; uname -a' || echo "SSH connection failed or timed out"
-
-network_debug:
-  stage: .pre
-  image: alpine:3.18
-  rules:
-    - when: manual
-  script:
-    - apk add --no-cache openbsd-netcat iputils bind-tools traceroute curl || true
-    - echo "Runner egress (public) IP: "
-    - curl -s https://ifconfig.co || true
-    - echo "Checking DNS resolution for $DEPLOY_HOST"
-    - if [ -n "$DEPLOY_HOST" ]; then nslookup "$DEPLOY_HOST" || dig +short "$DEPLOY_HOST" || true; else echo 'DEPLOY_HOST not set'; fi
-    - echo "Pinging $DEPLOY_HOST (4 packets)"
-    - if [ -n "$DEPLOY_HOST" ]; then ping -c 4 "$DEPLOY_HOST" || echo 'ping failed'; else echo 'DEPLOY_HOST not set'; fi
-    - echo "Testing TCP port ${DEPLOY_PORT:-22} on $DEPLOY_HOST"
-    - if [ -n "$DEPLOY_HOST" ]; then nc -vz -w 5 "$DEPLOY_HOST" "${DEPLOY_PORT:-22}" || echo 'tcp connect failed'; else echo 'DEPLOY_HOST not set'; fi
-    - echo "Running traceroute to $DEPLOY_HOST (max 12 hops)"
-    - if [ -n "$DEPLOY_HOST" ]; then traceroute -m 12 "$DEPLOY_HOST" || echo 'traceroute failed'; else echo 'DEPLOY_HOST not set'; fi
-
 # Recommended CI variables to configure in GitLab (Settings -> CI/CD -> Variables):
 # For Docker deploy:
 #   - REGISTRY_URL (e.g. registry.example.com)
