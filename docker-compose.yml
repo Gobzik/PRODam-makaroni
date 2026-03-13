@@ -1,0 +1,129 @@
+version: '3.8'
+
+services:
+  # База данных PostgreSQL
+  postgres:
+    image: postgres:15-alpine
+    container_name: match-service-db
+    environment:
+      POSTGRES_DB: matchdb
+      POSTGRES_USER: matchuser
+      POSTGRES_PASSWORD: matchpassword
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - microservices-network
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U matchuser" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # Redis для кэширования
+  redis:
+    image: redis:7-alpine
+    container_name: match-service-redis
+    ports:
+      - "6379:6379"
+    networks:
+      - microservices-network
+    healthcheck:
+      test: [ "CMD", "redis-cli", "ping" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # Match Service
+  match-service:
+    build:
+      context: ./Match Service
+      dockerfile: Dockerfile
+    container_name: match-service
+    ports:
+      - "8081:8080"
+    environment:
+      # Профиль Spring
+      SPRING_PROFILES_ACTIVE: docker
+
+      # Настройки базы данных
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/matchdb
+      SPRING_DATASOURCE_USERNAME: matchuser
+      SPRING_DATASOURCE_PASSWORD: matchpassword
+      SPRING_JPA_HIBERNATE_DDL_AUTO: update
+
+      # Настройки Redis
+      SPRING_REDIS_HOST: redis
+      SPRING_REDIS_PORT: 6379
+
+      # Порт сервера
+      SERVER_PORT: 8080
+
+      # JVM опции (опционально)
+      JAVA_OPTS: -Xmx512m -Xms256m
+
+      # Дополнительные переменные
+      APP_NAME: match-service
+      APP_VERSION: 1.0.0
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - microservices-network
+    volumes:
+      - ./logs/match-service:/app/logs
+      - ./config:/app/config:ro  # если есть внешние конфиги
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8080/actuator/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # Adminer для управления БД (только для разработки)
+  adminer:
+    image: adminer:latest
+    container_name: match-service-adminer
+    ports:
+      - "8080:8080"
+    networks:
+      - microservices-network
+    depends_on:
+      - postgres
+    restart: unless-stopped
+    profiles:
+      - dev  # запускается только с профилем dev
+
+  # Prometheus для мониторинга (опционально)
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus_data:/prometheus
+    networks:
+      - microservices-network
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+    restart: unless-stopped
+    profiles:
+      - monitoring
+
+networks:
+  microservices-network:
+    driver: bridge
+    name: microservices-network
+
+volumes:
+  postgres_data:
+    name: match-service-postgres-data
+  prometheus_data:
+    name: prometheus-data

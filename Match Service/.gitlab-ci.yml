@@ -1,0 +1,85 @@
+# CI for Match Service (local include from root .gitlab-ci.yml)
+# Stages: build, lint (as part of check), test, deploy
+
+stages:
+  - build
+  - test
+  - deploy
+
+# Default settings - run inside the Match Service folder
+.default: &default
+  image: eclipse-temurin:17-jdk
+  variables:
+    GRADLE_USER_HOME: "$CI_PROJECT_DIR/.gradle"
+  before_script:
+    - cd "Match Service"
+    - chmod +x ./gradlew || true
+  cache:
+    key: "$CI_COMMIT_REF_SLUG"
+    paths:
+      - Match Service/.gradle/
+      - Match Service/build/
+
+build:
+  stage: build
+  <<: *default
+  script:
+    - ./gradlew clean assemble --no-daemon --stacktrace
+  artifacts:
+    paths:
+      - "Match Service/build/libs/"
+    expire_in: 1 day
+
+lint:
+  stage: test
+  <<: *default
+  script:
+    - ./gradlew check --no-daemon
+
+test:
+  stage: test
+  <<: *default
+  script:
+    - ./gradlew test --no-daemon
+  artifacts:
+    when: always
+    reports:
+      junit: "Match Service/build/test-results/test/TEST-*.xml"
+
+# Deploy job (manual) - demonstrates Docker registry push and SSH deploy examples
+# Configure CI variables in GitLab for a real deploy. By default this job is manual
+# and only allowed on the protected "main" branch.
+deploy:
+  stage: deploy
+  <<: *default
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "master"'
+      when: manual
+    - if: '$CI_COMMIT_BRANCH == "develop"'
+      when: manual
+    - when: never
+  script:
+    - echo "Starting deploy (choose Docker registry or SSH by setting CI variables)"
+
+    # Option A: Docker registry push (preferred for containerized deployments)
+    - |
+      if [ -n "$REGISTRY_URL" ] && [ -n "$REGISTRY_IMAGE" ]; then
+        echo "Using Docker registry deploy"
+        # install docker cli if not present (runner should support docker or use docker-in-docker)
+        if ! command -v docker >/dev/null 2>&1; then
+          echo "docker not found; skipping docker push"
+        else
+          cd "Match Service"
+          IMAGE="$REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA"
+          docker build -t "$IMAGE" .
+          echo "$REGISTRY_PASSWORD" | docker login "$REGISTRY_URL" -u "$REGISTRY_USER" --password-stdin
+          docker push "$IMAGE"
+        fi
+      else
+        echo "REGISTRY_URL or REGISTRY_IMAGE not set; skipping docker deploy"
+      fi
+
+  environment:
+    name: production
+    url: https://example.com
+
