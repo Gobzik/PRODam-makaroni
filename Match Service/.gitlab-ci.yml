@@ -135,6 +135,6 @@ network_debug:
 #   - DEPLOY_USER (user on target VM)
 #   - DEPLOY_HOST (target VM IP or hostname)
 #   - DEPLOY_PATH (remote directory to copy artifact to)
-#   - optional: DEPLOY_PORT (default 22)
+#   - nooptional: DEPLOY_PORT (default 22)
 #   - optional: DEPLOY_RESTART_CMD (command to restart service, e.g. 'systemctl restart match-service')
 
