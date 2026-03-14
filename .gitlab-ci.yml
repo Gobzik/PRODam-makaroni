@@ -14,7 +14,6 @@ deploy:
   stage: deploy
   image: ubuntu:22.04  # Используем фиксированную версию вместо latest
   timeout: 30m
-  needs: ["build"]
   rules:
     - if: '$CI_COMMIT_BRANCH == "master"'
       when: manual
