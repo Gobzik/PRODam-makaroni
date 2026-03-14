@@ -301,6 +301,8 @@ user_build:
     - 'cd "$SERVICE_DIR"'
     - ./gradlew clean assemble --no-daemon --stacktrace
   rules:
+    - if: '$CI_COMMIT_BRANCH == "develop"'
+    - if: '$CI_COMMIT_BRANCH == "master"'
     - changes:
         - "User Service/**/*"
         - "User Service/.gitlab-ci.yml"
@@ -319,6 +321,8 @@ user_lint:
     - 'cd "$SERVICE_DIR"'
     - ./gradlew check --no-daemon
   rules:
+    - if: '$CI_COMMIT_BRANCH == "develop"'
+    - if: '$CI_COMMIT_BRANCH == "master"'
     - changes:
         - "User Service/**/*"
         - "User Service/.gitlab-ci.yml"
@@ -333,6 +337,8 @@ user_test:
     - 'cd "$SERVICE_DIR"'
     - ./gradlew test --no-daemon
   rules:
+    - if: '$CI_COMMIT_BRANCH == "develop"'
+    - if: '$CI_COMMIT_BRANCH == "master"'
     - changes:
         - "User Service/**/*"
         - "User Service/.gitlab-ci.yml"
