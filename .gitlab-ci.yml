@@ -215,10 +215,12 @@ deploy:
           '$COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml ps 2>&1 || true' \
           '' \
           'echo "=== Running services check ==="' \
+          'echo "Waiting 25s for startup stabilization..."' \
+          'sleep 25' \
           'RUNNING_SERVICES="$($COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml ps --services --status running 2>/dev/null || true)"' \
           'echo "$RUNNING_SERVICES"' \
-          'echo "$RUNNING_SERVICES" | grep -q "^match-service$" || { echo "ERROR: match-service is not running"; exit 1; }' \
-          'echo "$RUNNING_SERVICES" | grep -q "^user-service$" || { echo "ERROR: user-service is not running"; exit 1; }' \
+          'echo "$RUNNING_SERVICES" | grep -q "^match-service$" || { echo "ERROR: match-service is not running"; $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml logs --tail=120 match-service || true; exit 1; }' \
+          'echo "$RUNNING_SERVICES" | grep -q "^user-service$" || { echo "ERROR: user-service is not running"; $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml logs --tail=120 user-service || true; exit 1; }' \
           '' \
           'echo "Services are running: match-service, user-service"')"
 
