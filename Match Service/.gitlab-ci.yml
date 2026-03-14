@@ -40,6 +40,7 @@ test:
 deploy:
   stage: deploy
   image: ubuntu:22.04  # Используем фиксированную версию вместо latest
+  timeout: 30m
   needs: ["build"]
   rules:
     - if: '$CI_COMMIT_BRANCH == "master"'
@@ -62,16 +63,38 @@ deploy:
     # Option B: SSH deploy to VM with base64 key
     - |
       if [ -n "$DEPLOY_SSH_KEY_B64" ] && [ -n "$DEPLOY_HOST" ] && [ -n "$DEPLOY_USER" ]; then
+        set -euo pipefail
+
+        notify_deploy() {
+          local status="$1"
+          local text="$2"
+
+          if [ -n "${SLACK_WEBHOOK_URL:-}" ] && command -v curl >/dev/null 2>&1; then
+            curl -fsS -X POST -H 'Content-type: application/json' \
+              --data "{\"text\":\"${text}\"}" "$SLACK_WEBHOOK_URL" >/dev/null || true
+          fi
+
+          if [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_CHAT_ID:-}" ] && command -v curl >/dev/null 2>&1; then
+            curl -fsS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+              --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
+              --data-urlencode "text=${text}" >/dev/null || true
+          fi
+        }
+
         echo "========================================="
         echo "Using SSH deploy with base64 key"
         echo "========================================="
       
         # Fallback value for DEPLOY_PATH if not set
         DEPLOY_PATH="${DEPLOY_PATH:-/home/$DEPLOY_USER/match-service}"
+        DEPLOY_COMPOSE_FILE="${DEPLOY_COMPOSE_FILE:-docker-compose.yml}"
+        SSH_DEPLOY_TIMEOUT="${SSH_DEPLOY_TIMEOUT:-600}"
+        COMPOSE_DEPLOY_TIMEOUT="${COMPOSE_DEPLOY_TIMEOUT:-300}"
+        COMPOSE_BUILD_ENABLED="${COMPOSE_BUILD_ENABLED:-false}"
       
         # Установка необходимых пакетов
         apt-get update -qq
-        apt-get install -y -qq openssh-client
+        apt-get install -y -qq openssh-client curl
       
         export HOME=/root
         mkdir -p "$HOME/.ssh"
@@ -156,23 +179,79 @@ deploy:
         }
       
         echo "✅ File copied successfully"
-      
-        if [ -n "$DEPLOY_RESTART_CMD" ]; then
-          echo "Running restart command: $DEPLOY_RESTART_CMD"
-          ssh -p "${DEPLOY_PORT:-22}" "$DEPLOY_USER@$DEPLOY_HOST" \
-            "cd $DEPLOY_PATH && $DEPLOY_RESTART_CMD" || {
-            echo "WARNING: Restart command failed"
+
+        echo "Running Docker Compose deploy on remote host..."
+        if ! timeout "$SSH_DEPLOY_TIMEOUT" ssh -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -p "${DEPLOY_PORT:-22}" \
+          "$DEPLOY_USER@$DEPLOY_HOST" 'bash -s -- "$@"' -- \
+          "$DEPLOY_PATH" "$DEPLOY_COMPOSE_FILE" "$COMPOSE_DEPLOY_TIMEOUT" "$COMPOSE_BUILD_ENABLED" <<'EOSSH'
+          set -euo pipefail
+
+          DEPLOY_PATH="$1"
+          DEPLOY_COMPOSE_FILE="$2"
+          COMPOSE_DEPLOY_TIMEOUT="$3"
+          COMPOSE_BUILD_ENABLED="$4"
+
+          echo "Remote deploy path: $DEPLOY_PATH"
+          cd "$DEPLOY_PATH"
+
+          if [ ! -f "$DEPLOY_COMPOSE_FILE" ]; then
+            echo "ERROR: Compose file '$DEPLOY_COMPOSE_FILE' not found in $DEPLOY_PATH"
+            ls -la
+            exit 1
+          fi
+
+          if ! command -v docker >/dev/null 2>&1; then
+            echo "ERROR: docker is not installed or not available in PATH"
+            exit 1
+          fi
+
+          if docker compose version >/dev/null 2>&1; then
+            COMPOSE_BIN='docker compose'
+          elif command -v docker-compose >/dev/null 2>&1; then
+            COMPOSE_BIN='docker-compose'
+          else
+            echo "ERROR: docker compose / docker-compose not found"
+            exit 1
+          fi
+
+          run_compose() {
+            local cmd="$1"
+            if command -v timeout >/dev/null 2>&1; then
+              timeout "$COMPOSE_DEPLOY_TIMEOUT" sh -lc "$cmd"
+            else
+              sh -lc "$cmd"
+            fi
           }
-        else
-          echo "Checking for restart script..."
-          ssh -p "${DEPLOY_PORT:-22}" "$DEPLOY_USER@$DEPLOY_HOST" \
-            "if [ -f $DEPLOY_PATH/restart.sh ]; then
-               echo 'Found restart.sh, executing...'
-               cd $DEPLOY_PATH && chmod +x restart.sh && ./restart.sh
-             else
-               echo 'No restart.sh found, deployment complete'
-             fi" || true
+
+          echo "Compose command: $COMPOSE_BIN"
+          echo "Stopping previous containers (non-fatal if nothing is running)..."
+          run_compose "$COMPOSE_BIN -f '$DEPLOY_COMPOSE_FILE' down" || true
+
+          echo "Pulling latest images (non-fatal for build-only services)..."
+          run_compose "$COMPOSE_BIN -f '$DEPLOY_COMPOSE_FILE' pull" || echo "WARN: pull failed, continuing"
+
+          if [ "$COMPOSE_BUILD_ENABLED" = "true" ]; then
+            echo "Building local images..."
+            run_compose "$COMPOSE_BIN -f '$DEPLOY_COMPOSE_FILE' build"
+          fi
+
+          echo "Starting containers in detached mode..."
+          if ! run_compose "$COMPOSE_BIN -f '$DEPLOY_COMPOSE_FILE' up -d"; then
+            echo "ERROR: docker compose up failed. Recent logs:"
+            run_compose "$COMPOSE_BIN -f '$DEPLOY_COMPOSE_FILE' logs --tail=200" || true
+            exit 1
+          fi
+
+          echo "Current container status:"
+          run_compose "$COMPOSE_BIN -f '$DEPLOY_COMPOSE_FILE' ps"
+          EOSSH
+        then
+          notify_deploy "failed" "Deploy FAILED for ${CI_PROJECT_PATH} (${CI_COMMIT_REF_NAME}) on ${DEPLOY_HOST}"
+          echo "ERROR: Remote Docker Compose deploy failed"
+          exit 1
         fi
+
+        notify_deploy "success" "Deploy SUCCESS for ${CI_PROJECT_PATH} (${CI_COMMIT_REF_NAME}) on ${DEPLOY_HOST}"
       
         echo "========================================="
         echo "✅ SSH deploy completed successfully!"
