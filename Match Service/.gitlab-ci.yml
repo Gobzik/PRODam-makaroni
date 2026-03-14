@@ -39,7 +39,7 @@ test:
 
 deploy:
   stage: deploy
-  image: ubuntu:latest
+  image: ubuntu:22.04  # Используем фиксированную версию вместо latest
   needs: ["build"]
   rules:
     - if: '$CI_COMMIT_BRANCH == "master"'
@@ -50,7 +50,7 @@ deploy:
   script:
     - echo "Starting deploy (choose Docker registry or SSH by setting CI variables)"
 
-    # Option A: Docker registry push (runner must provide docker client or use docker-in-docker)
+    # Option A: Docker registry push
     - |
       if [ -n "$REGISTRY_URL" ] && [ -n "$REGISTRY_IMAGE" ]; then
         echo "Docker deploy requested, but this deploy image does not include docker client."
@@ -59,54 +59,101 @@ deploy:
         echo "REGISTRY_URL or REGISTRY_IMAGE not set; skipping docker deploy"
       fi
 
-        # Option B: SSH deploy to VM (Ubuntu compatible)
+    # Option B: SSH deploy to VM with base64 key
     - |
-      if [ -n "$DEPLOY_SSH_PRIVATE_KEY" ] && [ -n "$DEPLOY_HOST" ] && [ -n "$DEPLOY_USER" ] && [ -n "$DEPLOY_PATH" ]; then
-        echo "Using SSH deploy (Ubuntu)"
-        apt-get update -y && apt-get install -y openssh-client bash ca-certificates || true
-
+      if [ -n "$DEPLOY_SSH_KEY_B64" ] && [ -n "$DEPLOY_HOST" ] && [ -n "$DEPLOY_USER" ] && [ -n "$DEPLOY_PATH" ]; then
+        echo "========================================="
+        echo "Using SSH deploy with base64 key"
+        echo "========================================="
+      
+        # Установка необходимых пакетов
+        apt-get update -qq
+        apt-get install -y -qq openssh-client base64
+      
         export HOME=/root
         mkdir -p "$HOME/.ssh"
         chmod 700 "$HOME/.ssh"
-
-        # Handle Windows CRLF in private key variable if present
-        echo "$DEPLOY_SSH_PRIVATE_KEY" | tr -d '\r' > "$HOME/.ssh/id_rsa"
+      
+        # Декодирование ключа из base64
+        echo "Decoding SSH key from base64..."
+        echo "$DEPLOY_SSH_KEY_B64" | base64 -d > "$HOME/.ssh/id_rsa"
         chmod 600 "$HOME/.ssh/id_rsa"
       
-        ssh-keyscan -p "${DEPLOY_PORT:-22}" -H "$DEPLOY_HOST" >> "$HOME/.ssh/known_hosts" 2>/dev/null || true
-
+        # Проверка ключа
+        echo "Verifying SSH key:"
+        ssh-keygen -l -f "$HOME/.ssh/id_rsa" || {
+          echo "ERROR: Invalid SSH key format"
+          exit 1
+        }
+      
+        # Добавление хоста в known_hosts
+        echo "Adding host to known_hosts..."
+        ssh-keyscan -p "${DEPLOY_PORT:-22}" -H "$DEPLOY_HOST" >> "$HOME/.ssh/known_hosts" 2>/dev/null
+      
+        # Тест SSH подключения
+        echo "Testing SSH connection to $DEPLOY_USER@$DEPLOY_HOST..."
+        ssh -o StrictHostKeyChecking=yes -o ConnectTimeout=5 -p "${DEPLOY_PORT:-22}" \
+          "$DEPLOY_USER@$DEPLOY_HOST" "echo '✅ SSH connection successful'" || {
+          echo "ERROR: Cannot connect to server"
+          echo "Check:"
+          echo "  - User: $DEPLOY_USER"
+          echo "  - Host: $DEPLOY_HOST"
+          echo "  - Port: ${DEPLOY_PORT:-22}"
+          exit 1
+        }
+      
+        # Поиск JAR файла
+        echo "Looking for JAR file..."
         JAR_FILE=$(ls build/libs/*.jar 2>/dev/null | head -n 1 || true)
         if [ -z "$JAR_FILE" ]; then
           echo "No jar found to deploy; ensure build produced artifacts"
+          echo "Contents of build/libs:"
+          ls -la build/libs/ || true
           exit 1
         fi
-
-        scp -o StrictHostKeyChecking=yes -P "${DEPLOY_PORT:-22}" "$JAR_FILE" "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/" || exit 1
       
+        echo "Found JAR file: $JAR_FILE"
+        echo "File size: $(du -h "$JAR_FILE" | cut -f1)"
+      
+        # Копирование файла на сервер
+        echo "Copying JAR to $DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/"
+        scp -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -P "${DEPLOY_PORT:-22}" \
+          "$JAR_FILE" "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/" || {
+          echo "ERROR: Failed to copy file"
+          exit 1
+        }
+      
+        echo "✅ File copied successfully"
+      
+        # Перезапуск приложения
         if [ -n "$DEPLOY_RESTART_CMD" ]; then
-          ssh -p "${DEPLOY_PORT:-22}" "$DEPLOY_USER@$DEPLOY_HOST" "$DEPLOY_RESTART_CMD" || true
+          echo "Running restart command: $DEPLOY_RESTART_CMD"
+          ssh -p "${DEPLOY_PORT:-22}" "$DEPLOY_USER@$DEPLOY_HOST" \
+            "cd $DEPLOY_PATH && $DEPLOY_RESTART_CMD" || {
+            echo "WARNING: Restart command failed"
+          }
         else
-          ssh -p "${DEPLOY_PORT:-22}" "$DEPLOY_USER@$DEPLOY_HOST" "cd $DEPLOY_PATH && ./restart.sh || true" || true
+          echo "Checking for restart script..."
+          ssh -p "${DEPLOY_PORT:-22}" "$DEPLOY_USER@$DEPLOY_HOST" \
+            "if [ -f $DEPLOY_PATH/restart.sh ]; then
+               echo 'Found restart.sh, executing...'
+               cd $DEPLOY_PATH && chmod +x restart.sh && ./restart.sh
+             else
+               echo 'No restart.sh found, deployment complete'
+             fi" || true
         fi
+      
+        echo "========================================="
+        echo "✅ SSH deploy completed successfully!"
+        echo "========================================="
+      
       else
+        echo "========================================="
         echo "SSH deploy variables not set; skipping SSH deploy"
+        echo "Required: DEPLOY_SSH_KEY_B64, DEPLOY_HOST, DEPLOY_USER, DEPLOY_PATH"
+        echo "========================================="
       fi
 
   environment:
     name: production
     url: https://example.com
-
-# Recommended CI variables to configure in GitLab (Settings -> CI/CD -> Variables):
-# For Docker deploy:
-#   - REGISTRY_URL (e.g. registry.example.com)
-#   - REGISTRY_IMAGE (e.g. registry.example.com/group/match-service)
-#   - REGISTRY_USER
-#   - REGISTRY_PASSWORD (protect & mask where possible)
-# For SSH deploy:
-#   - DEPLOY_SSH_PRIVATE_KEY (the private key text; mark as protected)
-#   - DEPLOY_USER (user on target VM)
-#   - DEPLOY_HOST (target VM IP or hostname)
-#   - DEPLOY_PATH (remote directory to copy artifact to)
-#   - nooptional: DEPLOY_PORT (default 22)
-#   - optional: DEPLOY_RESTART_CMD (command to restart service, e.g. 'systemctl restart match-service')
-
