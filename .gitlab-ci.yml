@@ -50,7 +50,9 @@ deploy:
         echo "SSH deploy — Match Service + User Service"
         echo "========================================="
 
-        DEPLOY_PATH="${DEPLOY_PATH:-/home/$DEPLOY_USER/app}"
+        PRIMARY_DEPLOY_PATH="${DEPLOY_PATH:-/home/$DEPLOY_USER/app}"
+        FALLBACK_DEPLOY_PATH="/home/$DEPLOY_USER/app"
+        EFFECTIVE_DEPLOY_PATH=""
         SSH_DEPLOY_TIMEOUT="${SSH_DEPLOY_TIMEOUT:-600}"
         COMPOSE_DEPLOY_TIMEOUT="${COMPOSE_DEPLOY_TIMEOUT:-300}"
 
@@ -104,26 +106,34 @@ deploy:
         echo "User  Service JAR : $USER_JAR ($(du -h "$USER_JAR" | cut -f1))"
 
         # ── Создание структуры директорий на сервере ────────────────────────────
-        echo "Creating directory structure on server: $DEPLOY_PATH"
-        ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" \
-          "mkdir -p \"$DEPLOY_PATH/Match Service\" \"$DEPLOY_PATH/User Service\"" || {
-          echo "Direct mkdir failed, trying sudo..."
-          ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" \
-            "sudo -n mkdir -p \"$DEPLOY_PATH/Match Service\" \"$DEPLOY_PATH/User Service\" \
-             && sudo -n chown -R $DEPLOY_USER \"$DEPLOY_PATH\"" || {
-            echo "ERROR: Cannot create deploy directory $DEPLOY_PATH"
+        echo "Creating directory structure on server (primary): $PRIMARY_DEPLOY_PATH"
+        if ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" \
+          "mkdir -p \"$PRIMARY_DEPLOY_PATH/Match Service\" \"$PRIMARY_DEPLOY_PATH/User Service\""; then
+          EFFECTIVE_DEPLOY_PATH="$PRIMARY_DEPLOY_PATH"
+          echo "Using deploy path: $EFFECTIVE_DEPLOY_PATH"
+        else
+          echo "WARN: Cannot use primary deploy path: $PRIMARY_DEPLOY_PATH"
+          echo "Trying fallback path: $FALLBACK_DEPLOY_PATH"
+          if ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" \
+            "mkdir -p \"$FALLBACK_DEPLOY_PATH/Match Service\" \"$FALLBACK_DEPLOY_PATH/User Service\""; then
+            EFFECTIVE_DEPLOY_PATH="$FALLBACK_DEPLOY_PATH"
+            echo "Using fallback deploy path: $EFFECTIVE_DEPLOY_PATH"
+          else
+            echo "ERROR: Cannot create deploy directories in both paths"
+            echo "Primary : $PRIMARY_DEPLOY_PATH"
+            echo "Fallback: $FALLBACK_DEPLOY_PATH"
             exit 1
-          }
-        }
+          fi
+        fi
 
         # ── Копирование JAR-файлов ───────────────────────────────────────────────
         echo "Copying JARs..."
         scp $SSH_OPTS "$MATCH_JAR" \
-          "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/Match Service/app.jar" || {
+          "$DEPLOY_USER@$DEPLOY_HOST:$EFFECTIVE_DEPLOY_PATH/Match Service/app.jar" || {
           echo "ERROR: Failed to copy Match Service JAR"; exit 1
         }
         scp $SSH_OPTS "$USER_JAR" \
-          "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/User Service/app.jar" || {
+          "$DEPLOY_USER@$DEPLOY_HOST:$EFFECTIVE_DEPLOY_PATH/User Service/app.jar" || {
           echo "ERROR: Failed to copy User Service JAR"; exit 1
         }
 
@@ -131,17 +141,17 @@ deploy:
         echo "Copying Dockerfile.deploy files..."
         scp $SSH_OPTS \
           "$CI_PROJECT_DIR/Match Service/Dockerfile.deploy" \
-          "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/Match Service/Dockerfile.deploy"
+          "$DEPLOY_USER@$DEPLOY_HOST:$EFFECTIVE_DEPLOY_PATH/Match Service/Dockerfile.deploy"
         scp $SSH_OPTS \
           "$CI_PROJECT_DIR/User Service/Dockerfile.deploy" \
-          "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/User Service/Dockerfile.deploy"
+          "$DEPLOY_USER@$DEPLOY_HOST:$EFFECTIVE_DEPLOY_PATH/User Service/Dockerfile.deploy"
 
         # ── Копирование docker-compose файлов ───────────────────────────────────
         echo "Copying docker-compose files..."
         scp $SSH_OPTS \
           "$CI_PROJECT_DIR/docker-compose.yml" \
           "$CI_PROJECT_DIR/docker-compose.deploy.yml" \
-          "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/"
+          "$DEPLOY_USER@$DEPLOY_HOST:$EFFECTIVE_DEPLOY_PATH/"
 
         echo "✅ All files copied successfully"
 
@@ -179,7 +189,7 @@ deploy:
 
         if ! timeout "$SSH_DEPLOY_TIMEOUT" \
              ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" \
-             "REMOTE_DEPLOY_PATH=\"$DEPLOY_PATH\" REMOTE_COMPOSE_TIMEOUT=\"$COMPOSE_DEPLOY_TIMEOUT\" bash -s" \
+             "REMOTE_DEPLOY_PATH=\"$EFFECTIVE_DEPLOY_PATH\" REMOTE_COMPOSE_TIMEOUT=\"$COMPOSE_DEPLOY_TIMEOUT\" bash -s" \
              <<< "$REMOTE_SCRIPT"; then
           notify_deploy "🚨 Deploy FAILED — ${CI_PROJECT_PATH} (${CI_COMMIT_REF_NAME}) on ${DEPLOY_HOST}"
           echo "ERROR: Remote deploy failed"
@@ -195,7 +205,7 @@ deploy:
         echo "========================================="
         echo "SSH deploy variables not set; skipping"
         echo "Required: DEPLOY_SSH_KEY_B64, DEPLOY_HOST, DEPLOY_USER"
-        echo "Optional: DEPLOY_PATH, DEPLOY_PORT, SSH_DEPLOY_TIMEOUT"
+        echo "Optional: DEPLOY_PATH, DEPLOY_PORT, SSH_DEPLOY_TIMEOUT (auto-fallback to /home/$DEPLOY_USER/app)"
         echo "========================================="
       fi
 
