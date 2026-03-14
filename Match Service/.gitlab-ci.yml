@@ -1,6 +1,3 @@
-test:
-lint:
-build:
 stages:
   - build
   - test
