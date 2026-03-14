@@ -6,7 +6,6 @@ variables:
   before_script:
     - 'SERVICE_DIR="$CI_PROJECT_DIR/User Service"'
     - 'echo "Service dir: [$SERVICE_DIR]"'
-    - 'if [ ! -f "$SERVICE_DIR/settings.gradle.kts" ] || [ ! -f "$SERVICE_DIR/build.gradle.kts" ]; then echo "User Service Gradle files are missing in this ref, skipping job"; exit 0; fi'
     - 'cd "$SERVICE_DIR"'
     - chmod +x ./gradlew
 
@@ -25,28 +24,12 @@ user_lint:
   stage: test
   script:
     - ./gradlew check --no-daemon
-  rules:
-    - exists:
-        - "User Service/build.gradle.kts"
-        - "User Service/settings.gradle.kts"
-      changes:
-        - "User Service/**/*"
-        - "User Service/.gitlab-ci.yml"
-        - ".gitlab-ci.yml"
 
 user_test:
   extends: .user_service_job
   stage: test
   script:
     - ./gradlew test --no-daemon
-  rules:
-    - exists:
-        - "User Service/build.gradle.kts"
-        - "User Service/settings.gradle.kts"
-      changes:
-        - "User Service/**/*"
-        - "User Service/.gitlab-ci.yml"
-        - ".gitlab-ci.yml"
   artifacts:
     when: always
     reports:

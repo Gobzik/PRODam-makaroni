@@ -14,11 +14,6 @@ match_build:
   stage: build
   script:
     - ./gradlew clean assemble --no-daemon --stacktrace
-  rules:
-    - changes:
-        - "Match Service/**/*"
-        - "Match Service/.gitlab-ci.yml"
-        - ".gitlab-ci.yml"
   artifacts:
     paths:
       - "Match Service/build/libs/"
@@ -29,22 +24,12 @@ match_lint:
   stage: test
   script:
     - ./gradlew check --no-daemon
-  rules:
-    - changes:
-        - "Match Service/**/*"
-        - "Match Service/.gitlab-ci.yml"
-        - ".gitlab-ci.yml"
 
 match_test:
   extends: .match_service_job
   stage: test
   script:
     - ./gradlew test --no-daemon
-  rules:
-    - changes:
-        - "Match Service/**/*"
-        - "Match Service/.gitlab-ci.yml"
-        - ".gitlab-ci.yml"
   artifacts:
     when: always
     reports:
