@@ -4,7 +4,7 @@ variables:
 .user_service_job:
   image: gradle:8-jdk17
   before_script:
-    - 'SERVICE_DIR="$CI_PROJECT_DIR/UserService"'
+    - 'SERVICE_DIR="$CI_PROJECT_DIR/User Service"'
     - 'echo "Service dir: [$SERVICE_DIR]"'
     - 'cd "$SERVICE_DIR"'
     - |
