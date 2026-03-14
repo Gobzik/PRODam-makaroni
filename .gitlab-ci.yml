@@ -3,7 +3,7 @@
 
 include:
   - local: 'Match Service/.gitlab-ci.yml'
-  - local: 'User Service/.gitlab-ci.yml'
+  - local: 'UserService/.gitlab-ci.yml'
 
 stages:
   - build
@@ -193,24 +193,24 @@ deploy_user:
     - job: "user_build"
       optional: true
   variables:
-    SERVICE_DIR: "$CI_PROJECT_DIR/User Service"
+    SERVICE_DIR: "$CI_PROJECT_DIR/UserService"
     DEPLOY_SERVICE_NAME: "user-service"
     JAR_GLOB: "build/libs/*.jar"
   rules:
     - if: '$CI_COMMIT_BRANCH == "master"'
       exists:
-        - "User Service/build.gradle.kts"
-        - "User Service/settings.gradle.kts"
+        - "UserService/build.gradle.kts"
+        - "UserService/settings.gradle.kts"
       changes:
-        - "User Service/**/*"
+        - "UserService/**/*"
         - "docker-compose.yml"
       when: manual
     - if: '$CI_COMMIT_BRANCH == "develop"'
       exists:
-        - "User Service/build.gradle.kts"
-        - "User Service/settings.gradle.kts"
+        - "UserService/build.gradle.kts"
+        - "UserService/settings.gradle.kts"
       changes:
-        - "User Service/**/*"
+        - "UserService/**/*"
         - "docker-compose.yml"
       when: manual
     - when: never
