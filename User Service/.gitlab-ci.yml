@@ -12,7 +12,10 @@ user_build:
   script:
     - gradle clean assemble --no-daemon --stacktrace
   rules:
-    - changes:
+    - exists:
+        - "User Service/build.gradle.kts"
+        - "User Service/settings.gradle.kts"
+      changes:
         - "User Service/**/*"
         - "User Service/.gitlab-ci.yml"
         - ".gitlab-ci.yml"
@@ -27,7 +30,10 @@ user_lint:
   script:
     - gradle check --no-daemon
   rules:
-    - changes:
+    - exists:
+        - "User Service/build.gradle.kts"
+        - "User Service/settings.gradle.kts"
+      changes:
         - "User Service/**/*"
         - "User Service/.gitlab-ci.yml"
         - ".gitlab-ci.yml"
@@ -38,7 +44,10 @@ user_test:
   script:
     - gradle test --no-daemon
   rules:
-    - changes:
+    - exists:
+        - "User Service/build.gradle.kts"
+        - "User Service/settings.gradle.kts"
+      changes:
         - "User Service/**/*"
         - "User Service/.gitlab-ci.yml"
         - ".gitlab-ci.yml"
