@@ -16,6 +16,10 @@ match_build:
   image: gradle:8-jdk17
   script:
     - gradle clean assemble --no-daemon --stacktrace
+  artifacts:
+    paths:
+      - "Match Service/build/libs/"
+    expire_in: 1 day
 
 match_lint:
   stage: test
