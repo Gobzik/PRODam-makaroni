@@ -87,7 +87,7 @@ deploy:
       
         # Fallback value for DEPLOY_PATH if not set
         DEPLOY_PATH="${DEPLOY_PATH:-/home/$DEPLOY_USER/match-service}"
-        DEPLOY_COMPOSE_FILE="${DEPLOY_COMPOSE_FILE:-docker-compose.yml}"
+        DEPLOY_COMPOSE_FILE="${DEPLOY_COMPOSE_FILE:/opt/myapp/docker-compose.yml}"
         SSH_DEPLOY_TIMEOUT="${SSH_DEPLOY_TIMEOUT:-600}"
         COMPOSE_DEPLOY_TIMEOUT="${COMPOSE_DEPLOY_TIMEOUT:-300}"
         COMPOSE_BUILD_ENABLED="${COMPOSE_BUILD_ENABLED:-false}"
@@ -179,6 +179,25 @@ deploy:
         }
       
         echo "✅ File copied successfully"
+
+        # Попробуем скопировать docker-compose и .env, если они есть в репозитории
+        echo "Checking for compose and env files to copy..."
+        # Список локальных файлов, которые стоит передать на сервер
+        COMPOSE_CANDIDATES=("${DEPLOY_COMPOSE_FILE}" docker-compose.yml docker-compose.yaml docker-compose.override.yml)
+        for f in "${COMPOSE_CANDIDATES[@]}"; do
+          if [ -n "$f" ] && [ -f "$f" ]; then
+            echo "Copying $f to remote $DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/"
+            scp -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -P "${DEPLOY_PORT:-22}" "$f" "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/" || {
+              echo "WARNING: Failed to copy $f"
+            }
+          fi
+        done
+
+        # Также скопируем .env если есть
+        if [ -f ".env" ]; then
+          echo "Copying .env to remote host"
+          scp -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -P "${DEPLOY_PORT:-22}" ".env" "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/.env" || echo "WARNING: failed to copy .env"
+        fi
 
         echo "Running Docker Compose deploy on remote host..."
         REMOTE_COMPOSE_SCRIPT="$(printf '%s\n' \
