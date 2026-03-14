@@ -1,16 +1,20 @@
 variables:
   GRADLE_USER_HOME: "$CI_PROJECT_DIR/.gradle"
 
-before_script:
-  - 'SERVICE_DIR="$CI_PROJECT_DIR/User Service"'
-  - 'echo "Service dir: [$SERVICE_DIR]"'
-  - 'cd "$SERVICE_DIR"'
+.user_service_job:
+  image: gradle:8-jdk17
+  before_script:
+    - 'SERVICE_DIR="$CI_PROJECT_DIR/User Service"'
+    - 'echo "Service dir: [$SERVICE_DIR]"'
+    - 'if [ ! -f "$SERVICE_DIR/settings.gradle.kts" ] || [ ! -f "$SERVICE_DIR/build.gradle.kts" ]; then echo "User Service Gradle files are missing in this ref, skipping job"; exit 0; fi'
+    - 'cd "$SERVICE_DIR"'
+    - chmod +x ./gradlew
 
 user_build:
+  extends: .user_service_job
   stage: build
-  image: gradle:8-jdk17
   script:
-    - gradle clean assemble --no-daemon --stacktrace
+    - ./gradlew clean assemble --no-daemon --stacktrace
   rules:
     - exists:
         - "User Service/build.gradle.kts"
@@ -25,10 +29,10 @@ user_build:
     expire_in: 1 day
 
 user_lint:
+  extends: .user_service_job
   stage: test
-  image: gradle:8-jdk17
   script:
-    - gradle check --no-daemon
+    - ./gradlew check --no-daemon
   rules:
     - exists:
         - "User Service/build.gradle.kts"
@@ -39,10 +43,10 @@ user_lint:
         - ".gitlab-ci.yml"
 
 user_test:
+  extends: .user_service_job
   stage: test
-  image: gradle:8-jdk17
   script:
-    - gradle test --no-daemon
+    - ./gradlew test --no-daemon
   rules:
     - exists:
         - "User Service/build.gradle.kts"
