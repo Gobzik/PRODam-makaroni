@@ -75,11 +75,6 @@ deploy:
 
         SSH_OPTS="-o StrictHostKeyChecking=yes -o ConnectTimeout=10 -p ${DEPLOY_PORT:-22}"
 
-        remote_target() {
-          local remote_path="$1"
-          printf "%s@%s:'%s'" "$DEPLOY_USER" "$DEPLOY_HOST" "$remote_path"
-        }
-
         echo "Testing SSH connection..."
         ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" "echo '✅ SSH connection successful'" || {
           echo "ERROR: Cannot connect to $DEPLOY_USER@$DEPLOY_HOST:${DEPLOY_PORT:-22}"
@@ -113,14 +108,14 @@ deploy:
         # ── Создание структуры директорий на сервере ────────────────────────────
         echo "Creating directory structure on server (primary): $PRIMARY_DEPLOY_PATH"
         if ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" \
-          "mkdir -p \"$PRIMARY_DEPLOY_PATH/Match Service\" \"$PRIMARY_DEPLOY_PATH/User Service\""; then
+          "mkdir -p \"$PRIMARY_DEPLOY_PATH/match-service\" \"$PRIMARY_DEPLOY_PATH/user-service\""; then
           EFFECTIVE_DEPLOY_PATH="$PRIMARY_DEPLOY_PATH"
           echo "Using deploy path: $EFFECTIVE_DEPLOY_PATH"
         else
           echo "WARN: Cannot use primary deploy path: $PRIMARY_DEPLOY_PATH"
           echo "Trying fallback path: $FALLBACK_DEPLOY_PATH"
           if ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" \
-            "mkdir -p \"$FALLBACK_DEPLOY_PATH/Match Service\" \"$FALLBACK_DEPLOY_PATH/User Service\""; then
+            "mkdir -p \"$FALLBACK_DEPLOY_PATH/match-service\" \"$FALLBACK_DEPLOY_PATH/user-service\""; then
             EFFECTIVE_DEPLOY_PATH="$FALLBACK_DEPLOY_PATH"
             echo "Using fallback deploy path: $EFFECTIVE_DEPLOY_PATH"
           else
@@ -134,11 +129,11 @@ deploy:
         # ── Копирование JAR-файлов ───────────────────────────────────────────────
         echo "Copying JARs..."
         scp $SSH_OPTS "$MATCH_JAR" \
-          "$(remote_target "$EFFECTIVE_DEPLOY_PATH/Match Service/app.jar")" || {
+          "$DEPLOY_USER@$DEPLOY_HOST:$EFFECTIVE_DEPLOY_PATH/match-service/app.jar" || {
           echo "ERROR: Failed to copy Match Service JAR"; exit 1
         }
         scp $SSH_OPTS "$USER_JAR" \
-          "$(remote_target "$EFFECTIVE_DEPLOY_PATH/User Service/app.jar")" || {
+          "$DEPLOY_USER@$DEPLOY_HOST:$EFFECTIVE_DEPLOY_PATH/user-service/app.jar" || {
           echo "ERROR: Failed to copy User Service JAR"; exit 1
         }
 
@@ -146,17 +141,17 @@ deploy:
         echo "Copying Dockerfile.deploy files..."
         scp $SSH_OPTS \
           "$CI_PROJECT_DIR/Match Service/Dockerfile.deploy" \
-          "$(remote_target "$EFFECTIVE_DEPLOY_PATH/Match Service/Dockerfile.deploy")"
+          "$DEPLOY_USER@$DEPLOY_HOST:$EFFECTIVE_DEPLOY_PATH/match-service/Dockerfile.deploy"
         scp $SSH_OPTS \
           "$CI_PROJECT_DIR/User Service/Dockerfile.deploy" \
-          "$(remote_target "$EFFECTIVE_DEPLOY_PATH/User Service/Dockerfile.deploy")"
+          "$DEPLOY_USER@$DEPLOY_HOST:$EFFECTIVE_DEPLOY_PATH/user-service/Dockerfile.deploy"
 
         # ── Копирование docker-compose файлов ───────────────────────────────────
         echo "Copying docker-compose files..."
         scp $SSH_OPTS \
           "$CI_PROJECT_DIR/docker-compose.yml" \
           "$CI_PROJECT_DIR/docker-compose.deploy.yml" \
-          "$(remote_target "$EFFECTIVE_DEPLOY_PATH/")"
+          "$DEPLOY_USER@$DEPLOY_HOST:$EFFECTIVE_DEPLOY_PATH/"
 
         echo "✅ All files copied successfully"
 
