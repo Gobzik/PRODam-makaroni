@@ -1,7 +1,7 @@
 services:
   match-service:
     build:
-      context: ../../../AppData/Local/Temp
+      context: .
       dockerfile: Dockerfile.deploy
     image: match-service:latest
     container_name: match-service
