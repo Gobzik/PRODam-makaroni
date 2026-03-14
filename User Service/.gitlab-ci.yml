@@ -9,7 +9,7 @@ variables:
     - 'cd "$SERVICE_DIR"'
     - |
       if [ ! -f "./settings.gradle.kts" ] || [ ! -f "./build.gradle.kts" ]; then
-        echo "ERROR: UserService is missing Gradle project files (settings.gradle.kts/build.gradle.kts)"
+        echo "ERROR: User Service is missing Gradle project files (settings.gradle.kts/build.gradle.kts)"
         ls -la
         exit 1
       fi
@@ -32,7 +32,7 @@ user_build:
     - $GRADLE_CMD clean assemble --no-daemon --stacktrace
   artifacts:
     paths:
-      - "UserService/build/libs/"
+      - "User Service/build/libs/"
     expire_in: 1 day
 
 user_lint:
@@ -49,4 +49,6 @@ user_test:
   artifacts:
     when: always
     reports:
-      junit: "UserService/build/test-results/test/TEST-*.xml"
+      junit: "User Service/build/test-results/test/TEST-*.xml"
+
+
