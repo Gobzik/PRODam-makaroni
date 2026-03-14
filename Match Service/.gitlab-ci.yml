@@ -87,7 +87,7 @@ deploy:
       
         # Fallback value for DEPLOY_PATH if not set
         DEPLOY_PATH="${DEPLOY_PATH:-/home/$DEPLOY_USER/match-service}"
-        DEPLOY_COMPOSE_FILE="${DEPLOY_COMPOSE_FILE:-../docker-compose.yml}"
+        DEPLOY_COMPOSE_FILE="${DEPLOY_COMPOSE_FILE:-docker-compose.yml}"
         SSH_DEPLOY_TIMEOUT="${SSH_DEPLOY_TIMEOUT:-600}"
         COMPOSE_DEPLOY_TIMEOUT="${COMPOSE_DEPLOY_TIMEOUT:-300}"
         COMPOSE_BUILD_ENABLED="${COMPOSE_BUILD_ENABLED:-true}"
