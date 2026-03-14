@@ -158,29 +158,14 @@ stages:
 
 deploy_match:
   extends: .deploy_template
-  needs:
-    - job: "match_build"
-      optional: true
   variables:
     SERVICE_DIR: "$CI_PROJECT_DIR/Match Service"
     DEPLOY_SERVICE_NAME: "match-service"
     JAR_GLOB: "build/libs/*.jar"
   rules:
     - if: '$CI_COMMIT_BRANCH == "master"'
-      exists:
-        - "Match Service/build.gradle.kts"
-        - "Match Service/settings.gradle.kts"
-      changes:
-        - "Match Service/**/*"
-        - "docker-compose.yml"
       when: manual
     - if: '$CI_COMMIT_BRANCH == "develop"'
-      exists:
-        - "Match Service/build.gradle.kts"
-        - "Match Service/settings.gradle.kts"
-      changes:
-        - "Match Service/**/*"
-        - "docker-compose.yml"
       when: manual
     - when: never
   environment:
@@ -189,29 +174,14 @@ deploy_match:
 
 deploy_user:
   extends: .deploy_template
-  needs:
-    - job: "user_build"
-      optional: true
   variables:
-    SERVICE_DIR: "$CI_PROJECT_DIR/UserService"
+    SERVICE_DIR: "$CI_PROJECT_DIR/User Service"
     DEPLOY_SERVICE_NAME: "user-service"
     JAR_GLOB: "build/libs/*.jar"
   rules:
     - if: '$CI_COMMIT_BRANCH == "master"'
-      exists:
-        - "UserService/build.gradle.kts"
-        - "UserService/settings.gradle.kts"
-      changes:
-        - "UserService/**/*"
-        - "docker-compose.yml"
       when: manual
     - if: '$CI_COMMIT_BRANCH == "develop"'
-      exists:
-        - "UserService/build.gradle.kts"
-        - "UserService/settings.gradle.kts"
-      changes:
-        - "UserService/**/*"
-        - "docker-compose.yml"
       when: manual
     - when: never
   environment:
