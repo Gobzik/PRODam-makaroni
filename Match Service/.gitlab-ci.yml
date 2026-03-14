@@ -7,13 +7,29 @@ variables:
     - 'SERVICE_DIR="$CI_PROJECT_DIR/Match Service"'
     - 'echo "Service dir: [$SERVICE_DIR]"'
     - 'cd "$SERVICE_DIR"'
-    - chmod +x ./gradlew
+    - |
+      if [ ! -f "./settings.gradle.kts" ] || [ ! -f "./build.gradle.kts" ]; then
+        echo "ERROR: Match Service is missing Gradle project files (settings.gradle.kts/build.gradle.kts)"
+        ls -la
+        exit 1
+      fi
+
+      if [ -f "./gradlew" ]; then
+        chmod +x ./gradlew
+        export GRADLE_CMD="./gradlew"
+      elif command -v gradle >/dev/null 2>&1; then
+        echo "WARN: gradlew not found, falling back to system gradle"
+        export GRADLE_CMD="gradle"
+      else
+        echo "ERROR: Neither ./gradlew nor system gradle is available"
+        exit 1
+      fi
 
 match_build:
   extends: .match_service_job
   stage: build
   script:
-    - ./gradlew clean assemble --no-daemon --stacktrace
+    - $GRADLE_CMD clean assemble --no-daemon --stacktrace
   artifacts:
     paths:
       - "Match Service/build/libs/"
@@ -23,13 +39,13 @@ match_lint:
   extends: .match_service_job
   stage: test
   script:
-    - ./gradlew check --no-daemon
+    - $GRADLE_CMD check --no-daemon
 
 match_test:
   extends: .match_service_job
   stage: test
   script:
-    - ./gradlew test --no-daemon
+    - $GRADLE_CMD test --no-daemon
   artifacts:
     when: always
     reports:
