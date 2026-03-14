@@ -2,56 +2,89 @@ package org.gobziii.serservice.presentation.dto
 
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Size
+import io.swagger.v3.oas.annotations.media.Schema
 import org.gobziii.serservice.domain.model.UserStatus
 import java.time.Instant
 
+@Schema(description = "Профиль текущего пользователя")
 data class ProfileResponse(
+    @field:Schema(description = "ID пользователя", example = "7dc8f5da-0e4f-4c80-8773-53de4ad2f8d2")
     val userId: String,
+    @field:Schema(description = "Телефон пользователя в формате E.164", example = "+79991234567")
     val phone: String,
+    @field:Schema(description = "Отображаемое имя", example = "Makar")
     val displayName: String,
+    @field:Schema(description = "URL аватара", nullable = true, example = "https://cdn.example.com/avatar/7dc8.png")
     val avatarUrl: String?,
+    @field:Schema(description = "Текущий статус пользователя")
     val status: UserStatus
 )
 
+@Schema(description = "Изменение профиля. Можно передавать одно или оба поля")
 data class UpdateProfileRequest(
     @field:Size(min = 2, max = 32)
+    @field:Schema(description = "Новое отображаемое имя (2..32 символа)", nullable = true, example = "MakarPro")
     val displayName: String?,
+    @field:Schema(description = "Новый URL аватара", nullable = true, example = "https://cdn.example.com/avatar/new.png")
     val avatarUrl: String?
 )
 
+@Schema(description = "Колода пользователя")
 data class DeckResponse(
+    @field:Schema(description = "ID колоды", example = "deck_a6d7b8c9")
     val id: String,
+    @field:Schema(description = "Название колоды", example = "Control Deck")
     val name: String,
+    @field:Schema(description = "Ровно 5 ID карт в колоде", example = "[\"card_001\",\"card_042\",\"card_128\",\"card_256\",\"card_512\"]")
     val cardIds: List<String>,
+    @field:Schema(description = "Признак активной колоды")
     val isActive: Boolean
 )
 
+@Schema(description = "Создание/обновление колоды")
 data class UpsertDeckRequest(
     @field:NotBlank
     @field:Size(max = 64)
+    @field:Schema(description = "Название колоды (до 64 символов)", example = "Aggro #1")
     val name: String,
     @field:Size(min = 5, max = 5)
+    @field:Schema(description = "Список из 5 ID карт", example = "[\"card_001\",\"card_002\",\"card_003\",\"card_004\",\"card_005\"]")
     val cardIds: List<String>
 )
 
+@Schema(description = "Информация о владении конкретной картой")
 data class CardOwnershipResponse(
+    @field:Schema(description = "ID карты", example = "card_001")
     val cardId: String,
+    @field:Schema(description = "Количество копий", example = "2")
     val quantity: Int
 )
 
+@Schema(description = "Прогресс пользователя")
 data class ProgressResponse(
+    @field:Schema(description = "MMR/рейтинг", example = "1210")
     val rating: Int,
+    @field:Schema(description = "Уровень", example = "8")
     val level: Int,
+    @field:Schema(description = "Опыт текущего уровня", example = "420")
     val experience: Int,
+    @field:Schema(description = "Время последнего обновления прогресса (UTC, ISO-8601)", example = "2026-03-14T19:55:15Z")
     val updatedAt: Instant
 )
 
+@Schema(description = "Запись аудита внутреннего API")
 data class AuditEventResponse(
+    @field:Schema(description = "ID события", example = "audit_34766")
     val id: String,
+    @field:Schema(description = "ID инициатора, если доступен", nullable = true, example = "7dc8f5da-0e4f-4c80-8773-53de4ad2f8d2")
     val actorId: String?,
+    @field:Schema(description = "Корреляционный request id", example = "9cdf8930-02b1-4d36-a1c1-8cb68f1059dd")
     val requestId: String,
+    @field:Schema(description = "Тип события", example = "DECK_UPDATED")
     val eventType: String,
+    @field:Schema(description = "JSON payload события в строковом виде", example = "{\"deckId\":\"deck_a6d7b8c9\"}")
     val payloadJson: String,
+    @field:Schema(description = "Время создания события (UTC, ISO-8601)", example = "2026-03-14T19:42:00Z")
     val createdAt: Instant
 )
 

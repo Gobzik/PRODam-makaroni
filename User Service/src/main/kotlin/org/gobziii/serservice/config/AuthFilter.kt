@@ -17,6 +17,7 @@ class AuthFilter(
         val path = request.requestURI
         return path.startsWith("/api/v1/auth") ||
             path.startsWith("/api/v1/health") ||
+            path.startsWith("/api-docs") ||
             path.startsWith("/v3/api-docs") ||
             path.startsWith("/swagger-ui")
     }
