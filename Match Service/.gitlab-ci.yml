@@ -183,10 +183,10 @@ deploy:
         echo "Running Docker Compose deploy on remote host..."
         REMOTE_COMPOSE_SCRIPT="$(printf '%s\n' \
           'set -euo pipefail' \
-          'DEPLOY_PATH="$1"' \
-          'DEPLOY_COMPOSE_FILE="$2"' \
-          'COMPOSE_DEPLOY_TIMEOUT="$3"' \
-          'COMPOSE_BUILD_ENABLED="$4"' \
+          'DEPLOY_PATH="$REMOTE_DEPLOY_PATH"' \
+          'DEPLOY_COMPOSE_FILE="$REMOTE_DEPLOY_COMPOSE_FILE"' \
+          'COMPOSE_DEPLOY_TIMEOUT="$REMOTE_COMPOSE_DEPLOY_TIMEOUT"' \
+          'COMPOSE_BUILD_ENABLED="$REMOTE_COMPOSE_BUILD_ENABLED"' \
           '' \
           'echo "Remote deploy path: $DEPLOY_PATH"' \
           'cd "$DEPLOY_PATH"' \
@@ -243,8 +243,9 @@ deploy:
           'run_compose "$COMPOSE_BIN -f \"$DEPLOY_COMPOSE_FILE\" ps"')"
 
         if ! timeout "$SSH_DEPLOY_TIMEOUT" ssh -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -p "${DEPLOY_PORT:-22}" \
-          "$DEPLOY_USER@$DEPLOY_HOST" 'bash -s -- "$@"' -- \
-          "$DEPLOY_PATH" "$DEPLOY_COMPOSE_FILE" "$COMPOSE_DEPLOY_TIMEOUT" "$COMPOSE_BUILD_ENABLED" <<< "$REMOTE_COMPOSE_SCRIPT"
+          "$DEPLOY_USER@$DEPLOY_HOST" \
+          "REMOTE_DEPLOY_PATH=\"$DEPLOY_PATH\" REMOTE_DEPLOY_COMPOSE_FILE=\"$DEPLOY_COMPOSE_FILE\" REMOTE_COMPOSE_DEPLOY_TIMEOUT=\"$COMPOSE_DEPLOY_TIMEOUT\" REMOTE_COMPOSE_BUILD_ENABLED=\"$COMPOSE_BUILD_ENABLED\" bash -s" \
+          <<< "$REMOTE_COMPOSE_SCRIPT"
         then
           notify_deploy "failed" "Deploy FAILED for ${CI_PROJECT_PATH} (${CI_COMMIT_REF_NAME}) on ${DEPLOY_HOST}"
           echo "ERROR: Remote Docker Compose deploy failed"
