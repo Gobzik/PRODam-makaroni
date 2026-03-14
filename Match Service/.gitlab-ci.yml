@@ -61,31 +61,53 @@ deploy:
 
     # Option B: SSH deploy to VM (use apk for fast install)
     - |
-      if [ -n "$DEPLOY_SSH_PRIVATE_KEY" ] && [ -n "$DEPLOY_HOST" ] && [ -n "$DEPLOY_USER" ] && [ -n "$DEPLOY_PATH" ]; then
-        echo "Using SSH deploy (alpine + apk)"
-        apk add --no-cache openssh-client bash ca-certificates || true
+      if [ -n "$DEPLOY_SSH_PRIVATE_KEY" ] && [ -n "$DEPLOY_HOST" ] && [ -n "$DEPLOY_USER" ] && [ -n "$DEPLOY_PATH" ]; then echo "Using SSH deploy (Ubuntu)"
 
-        export HOME=/root
-        mkdir -p "$HOME/.ssh"
-        printf "%s\n" "$DEPLOY_SSH_PRIVATE_KEY" > "$HOME/.ssh/id_rsa"
-        chmod 600 "$HOME/.ssh/id_rsa"
-        ssh-keyscan -p "${DEPLOY_PORT:-22}" -H "$DEPLOY_HOST" >> "$HOME/.ssh/known_hosts" 2>/dev/null || true
+    # Обновление пакетов и установка SSH клиента
+    apt-get update -qq
+    apt-get install -y -qq openssh-client bash ca-certificates curl
+    
+    export HOME=/root
+    mkdir -p "$HOME/.ssh"
+    
+    # Очистка ключа от Windows-переносов и сохранение
+    echo "$DEPLOY_SSH_PRIVATE_KEY" | tr -d '\r' > "$HOME/.ssh/id_rsa"
+    chmod 600 "$HOME/.ssh/id_rsa"
+    
+    # Добавление хоста в known_hosts
+    ssh-keyscan -p "${DEPLOY_PORT:-22}" -H "$DEPLOY_HOST" >> "$HOME/.ssh/known_hosts" 2>/dev/null
+    
+    # Поиск JAR файла
+    JAR_FILE=$(ls build/libs/*.jar 2>/dev/null | head -n 1 || true)
+    if [ -z "$JAR_FILE" ]; then
+    echo "No jar found to deploy; ensure build produced artifacts"
+    exit 1
+    fi
+    
+    echo "Deploying $JAR_FILE to $DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/"
+    
+    # Копирование файла
+    scp -o StrictHostKeyChecking=yes -P "${DEPLOY_PORT:-22}" \
+    "$JAR_FILE" \
+    "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/" || exit 1
 
-        JAR_FILE=$(ls build/libs/*.jar 2>/dev/null | head -n 1 || true)
-        if [ -z "$JAR_FILE" ]; then
-          echo "No jar found to deploy; ensure build produced artifacts"
-          exit 1
-        fi
-
-        scp -o StrictHostKeyChecking=yes -P "${DEPLOY_PORT:-22}" "$JAR_FILE" "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/" || exit 1
-        if [ -n "$DEPLOY_RESTART_CMD" ]; then
-          ssh -p "${DEPLOY_PORT:-22}" "$DEPLOY_USER@$DEPLOY_HOST" "$DEPLOY_RESTART_CMD" || true
-        else
-          ssh -p "${DEPLOY_PORT:-22}" "$DEPLOY_USER@$DEPLOY_HOST" "cd $DEPLOY_PATH && ./restart.sh || true" || true
-        fi
-      else
-        echo "SSH deploy variables not set; skipping SSH deploy"
-      fi
+    # Выполнение команд после деплоя
+    if [ -n "$DEPLOY_RESTART_CMD" ]; then
+    echo "Running restart command: $DEPLOY_RESTART_CMD"
+    ssh -p "${DEPLOY_PORT:-22}" "$DEPLOY_USER@$DEPLOY_HOST" \
+    "cd $DEPLOY_PATH && $DEPLOY_RESTART_CMD" || {
+    echo "Warning: Restart command failed but deploy might still be successful"
+  }
+    else
+    echo "Checking if restart script exists..."
+    ssh -p "${DEPLOY_PORT:-22}" "$DEPLOY_USER@$DEPLOY_HOST" \
+    "if [ -f $DEPLOY_PATH/restart.sh ]; then cd $DEPLOY_PATH && ./restart.sh; else echo 'No restart.sh found'; fi" || true
+    fi
+    
+    echo "Deploy completed successfully"
+  else
+  echo "SSH deploy variables not set; skipping SSH deploy"
+  fi
 
   environment:
     name: production
