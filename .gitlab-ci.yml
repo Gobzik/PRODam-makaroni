@@ -156,29 +156,4 @@ stages:
 
       notify_deploy "Deploy SUCCESS for ${DEPLOY_SERVICE_NAME} (${CI_PROJECT_PATH}:${CI_COMMIT_REF_NAME}) on ${DEPLOY_HOST}"
 
-deploy_match:
-  extends: .deploy_template
-  variables:
-    SERVICE_DIR: "$CI_PROJECT_DIR/Match Service"
-    DEPLOY_SERVICE_NAME: "match-service"
-    JAR_GLOB: "build/libs/*.jar"
-  rules:
-    - if: '$CI_COMMIT_BRANCH == "master"'
-    - if: '$CI_COMMIT_BRANCH == "develop"'
-  environment:
-    name: production
-    url: https://example.com
-
-deploy_user:
-  extends: .deploy_template
-  variables:
-    SERVICE_DIR: "$CI_PROJECT_DIR/User Service"
-    DEPLOY_SERVICE_NAME: "user-service"
-    JAR_GLOB: "build/libs/*.jar"
-  rules:
-    - if: '$CI_COMMIT_BRANCH == "master"'
-    - if: '$CI_COMMIT_BRANCH == "develop"'
-  environment:
-    name: production
-    url: https://example.com
 
