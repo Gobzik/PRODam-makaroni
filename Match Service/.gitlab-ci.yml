@@ -112,13 +112,14 @@ deploy:
           exit 1
         fi
       
-        echo "Found JAR file: $JAR_FILE"
+        JAR_FILENAME=$(basename "$JAR_FILE")
+        echo "Found JAR file: $JAR_FILE ($JAR_FILENAME)"
         echo "File size: $(du -h "$JAR_FILE" | cut -f1)"
       
         # Копирование файла на сервер
-        echo "Copying JAR to $DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/"
+        echo "Copying JAR to $DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/$JAR_FILENAME"
         scp -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -P "${DEPLOY_PORT:-22}" \
-          "$JAR_FILE" "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/" || {
+          "$JAR_FILE" "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/$JAR_FILENAME" || {
           echo "ERROR: Failed to copy file"
           exit 1
         }
