@@ -164,10 +164,7 @@ deploy_match:
     JAR_GLOB: "build/libs/*.jar"
   rules:
     - if: '$CI_COMMIT_BRANCH == "master"'
-      when: manual
     - if: '$CI_COMMIT_BRANCH == "develop"'
-      when: manual
-    - when: never
   environment:
     name: production
     url: https://example.com
@@ -180,10 +177,7 @@ deploy_user:
     JAR_GLOB: "build/libs/*.jar"
   rules:
     - if: '$CI_COMMIT_BRANCH == "master"'
-      when: manual
     - if: '$CI_COMMIT_BRANCH == "develop"'
-      when: manual
-    - when: never
   environment:
     name: production
     url: https://example.com
