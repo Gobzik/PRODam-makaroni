@@ -87,10 +87,10 @@ deploy:
       
         # Fallback value for DEPLOY_PATH if not set
         DEPLOY_PATH="${DEPLOY_PATH:-/home/$DEPLOY_USER/match-service}"
-        DEPLOY_COMPOSE_FILE="${DEPLOY_COMPOSE_FILE:/opt/myapp/docker-compose.yml}"
+        DEPLOY_COMPOSE_FILE="${DEPLOY_COMPOSE_FILE:-docker-compose.prod.yml}"
         SSH_DEPLOY_TIMEOUT="${SSH_DEPLOY_TIMEOUT:-600}"
         COMPOSE_DEPLOY_TIMEOUT="${COMPOSE_DEPLOY_TIMEOUT:-300}"
-        COMPOSE_BUILD_ENABLED="${COMPOSE_BUILD_ENABLED:-false}"
+        COMPOSE_BUILD_ENABLED="${COMPOSE_BUILD_ENABLED:-true}"
       
         # Установка необходимых пакетов
         apt-get update -qq
@@ -128,9 +128,9 @@ deploy:
           exit 1
         }
       
-        # Поиск JAR файла
+        # Поиск JAR файла (исключаем plain jar — он без зависимостей)
         echo "Looking for JAR file..."
-        JAR_FILE=$(ls build/libs/*.jar 2>/dev/null | head -n 1 || true)
+        JAR_FILE=$(ls build/libs/*.jar 2>/dev/null | grep -v '\-plain\.jar' | head -n 1 || true)
         if [ -z "$JAR_FILE" ]; then
           echo "No jar found to deploy; ensure build produced artifacts"
           echo "Contents of build/libs:"
@@ -138,8 +138,8 @@ deploy:
           exit 1
         fi
       
-        JAR_FILENAME=$(basename "$JAR_FILE")
-        echo "Found JAR file: $JAR_FILE ($JAR_FILENAME)"
+        JAR_FILENAME="app.jar"
+        echo "Found JAR file: $JAR_FILE -> $JAR_FILENAME"
         echo "File size: $(du -h "$JAR_FILE" | cut -f1)"
       
         # Создание директории на сервере с фоллбэком
@@ -174,30 +174,19 @@ deploy:
         echo "Copying JAR to $DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/$JAR_FILENAME"
         scp -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -P "${DEPLOY_PORT:-22}" \
           "$JAR_FILE" "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/$JAR_FILENAME" || {
-          echo "ERROR: Failed to copy file"
+          echo "ERROR: Failed to copy JAR"
           exit 1
         }
-      
-        echo "✅ File copied successfully"
 
-        # Попробуем скопировать docker-compose и .env, если они есть в репозитории
-        echo "Checking for compose and env files to copy..."
-        # Список локальных файлов, которые стоит передать на сервер
-        COMPOSE_CANDIDATES=("${DEPLOY_COMPOSE_FILE}" docker-compose.yml docker-compose.yaml docker-compose.override.yml)
-        for f in "${COMPOSE_CANDIDATES[@]}"; do
-          if [ -n "$f" ] && [ -f "$f" ]; then
-            echo "Copying $f to remote $DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/"
-            scp -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -P "${DEPLOY_PORT:-22}" "$f" "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/" || {
-              echo "WARNING: Failed to copy $f"
-            }
-          fi
-        done
+        echo "Copying docker-compose and Dockerfile to $DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/"
+        scp -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -P "${DEPLOY_PORT:-22}" \
+          "docker-compose.prod.yml" "Dockerfile.deploy" \
+          "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/" || {
+          echo "ERROR: Failed to copy deploy files"
+          exit 1
+        }
 
-        # Также скопируем .env если есть
-        if [ -f ".env" ]; then
-          echo "Copying .env to remote host"
-          scp -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -P "${DEPLOY_PORT:-22}" ".env" "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/.env" || echo "WARNING: failed to copy .env"
-        fi
+        echo "✅ Files copied successfully"
 
         echo "Running Docker Compose deploy on remote host..."
         REMOTE_COMPOSE_SCRIPT="$(printf '%s\n' \
