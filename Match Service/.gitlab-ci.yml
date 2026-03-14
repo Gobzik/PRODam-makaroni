@@ -115,12 +115,17 @@ deploy:
         JAR_FILENAME=$(basename "$JAR_FILE")
         echo "Found JAR file: $JAR_FILE ($JAR_FILENAME)"
         echo "File size: $(du -h "$JAR_FILE" | cut -f1)"
-      
+        # Создание директории на сервере перед копированием
         echo "Ensuring remote directory exists: $DEPLOY_PATH"
         ssh -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -p "${DEPLOY_PORT:-22}" \
-          "$DEPLOY_USER@$DEPLOY_HOST" "mkdir -p $DEPLOY_PATH" || {
-          echo "ERROR: Failed to create remote directory"
-          exit 1
+          "$DEPLOY_USER@$DEPLOY_HOST" "sudo mkdir -p $DEPLOY_PATH && sudo chown $DEPLOY_USER $DEPLOY_PATH" || {
+          echo "INFO: Sudo command failed, trying direct mkdir..."
+          ssh -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -p "${DEPLOY_PORT:-22}" \
+            "$DEPLOY_USER@$DEPLOY_HOST" "mkdir -p $DEPLOY_PATH" || {
+            echo "ERROR: Failed to create remote directory"
+            echo "Check permissions for $DEPLOY_USER on $DEPLOY_HOST"
+            exit 1
+          }
         }
 
         echo "Copying JAR to $DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/$JAR_FILENAME"
