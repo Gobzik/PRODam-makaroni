@@ -32,7 +32,7 @@ user_build:
     - $GRADLE_CMD clean assemble --no-daemon --stacktrace
   artifacts:
     paths:
-      - "User Service/build/libs/"
+      - "User Service/build/libs/"  # Это правильный путь
     expire_in: 1 day
 
 user_lint:
