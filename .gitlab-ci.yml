@@ -212,7 +212,15 @@ deploy:
           'fi' \
           '' \
           'echo "=== Final container status ==="' \
-          '$COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml ps 2>&1 || true')"
+          '$COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml ps 2>&1 || true' \
+          '' \
+          'echo "=== Running services check ==="' \
+          'RUNNING_SERVICES="$($COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml ps --services --status running 2>/dev/null || true)"' \
+          'echo "$RUNNING_SERVICES"' \
+          'echo "$RUNNING_SERVICES" | grep -q "^match-service$" || { echo "ERROR: match-service is not running"; exit 1; }' \
+          'echo "$RUNNING_SERVICES" | grep -q "^user-service$" || { echo "ERROR: user-service is not running"; exit 1; }' \
+          '' \
+          'echo "Services are running: match-service, user-service"')"
 
         if ! timeout "$SSH_DEPLOY_TIMEOUT" \
              ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" \
