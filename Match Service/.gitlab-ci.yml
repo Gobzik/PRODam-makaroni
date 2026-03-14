@@ -39,7 +39,7 @@ test:
 
 deploy:
   stage: deploy
-  image: alpine:3.18
+  image: ubuntu:latest
   needs: ["build"]
   rules:
     - if: '$CI_COMMIT_BRANCH == "master"'
