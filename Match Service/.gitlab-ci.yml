@@ -24,12 +24,32 @@ build:
 lint:
   stage: test
   image: gradle:8-jdk17
+  services:
+    - name: postgres:15
+      alias: postgres
+  variables:
+    POSTGRES_DB: match_db
+    POSTGRES_USER: match_user
+    POSTGRES_PASSWORD: match_pass
+    SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/match_db
+    SPRING_DATASOURCE_USERNAME: match_user
+    SPRING_DATASOURCE_PASSWORD: match_pass
   script:
     - gradle check --no-daemon
 
 test:
   stage: test
   image: gradle:8-jdk17
+  services:
+    - name: postgres:15
+      alias: postgres
+  variables:
+    POSTGRES_DB: match_db
+    POSTGRES_USER: match_user
+    POSTGRES_PASSWORD: match_pass
+    SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/match_db
+    SPRING_DATASOURCE_USERNAME: match_user
+    SPRING_DATASOURCE_PASSWORD: match_pass
   script:
     - gradle test --no-daemon
   artifacts:
@@ -65,7 +85,7 @@ deploy:
         echo "========================================="
         echo "Using SSH deploy with base64 key"
         echo "========================================="
-        
+      
         # Fallback value for DEPLOY_PATH if not set
         DEPLOY_PATH="${DEPLOY_PATH:-/home/$DEPLOY_USER/match-service}"
       
@@ -118,22 +138,22 @@ deploy:
         JAR_FILENAME=$(basename "$JAR_FILE")
         echo "Found JAR file: $JAR_FILE ($JAR_FILENAME)"
         echo "File size: $(du -h "$JAR_FILE" | cut -f1)"
-        
+      
         # Создание директории на сервере с фоллбэком
         echo "Ensuring remote directory exists: $DEPLOY_PATH"
-        
+      
         create_remote_dir() {
             local dir="$1"
             # 1. Try directly
             ssh -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -p "${DEPLOY_PORT:-22}" "$DEPLOY_USER@$DEPLOY_HOST" "mkdir -p $dir" && return 0
-            
+      
             # 2. Try sudo (non-interactive)
             echo "Direct mkdir failed. Trying sudo..."
             ssh -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -p "${DEPLOY_PORT:-22}" "$DEPLOY_USER@$DEPLOY_HOST" "sudo -n mkdir -p $dir && sudo -n chown $DEPLOY_USER $dir" && return 0
-            
+      
             return 1
         }
-        
+      
         if create_remote_dir "$DEPLOY_PATH"; then
             echo "Directory $DEPLOY_PATH is ready."
         else
