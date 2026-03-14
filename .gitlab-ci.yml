@@ -169,7 +169,7 @@ deploy:
         # ── Запуск docker compose на сервере ────────────────────────────────────
         echo "Running docker compose on remote host..."
         REMOTE_SCRIPT="$(printf '%s\n' \
-          'set -euo pipefail' \
+          'set -eo pipefail' \
           'cd "$REMOTE_DEPLOY_PATH"' \
           '' \
           'if docker compose version >/dev/null 2>&1; then' \
@@ -177,30 +177,43 @@ deploy:
           'elif command -v docker-compose >/dev/null 2>&1; then' \
           '  COMPOSE_BIN="docker-compose"' \
           'else' \
-          '  echo "ERROR: docker compose / docker-compose not found on server"' \
+          '  echo "ERROR: docker compose not found on server"' \
+          '  exit 1' \
+          'fi' \
+          'echo "Compose binary: $COMPOSE_BIN"' \
+          '' \
+          'echo "=== Stopping previous deployment (--remove-orphans) ==="' \
+          '$COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml down --remove-orphans 2>&1 || true' \
+          '' \
+          'echo "=== Pulling infrastructure images ==="' \
+          '$COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml pull --ignore-pull-failures 2>&1 || echo "WARN: some images could not be pulled (may use cache)"' \
+          '' \
+          'echo "=== Building application images ==="' \
+          '$COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml build 2>&1' \
+          '' \
+          'echo "=== Starting containers ==="' \
+          'set +e' \
+          '$COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml up -d 2>&1' \
+          'UP_EXIT=$?' \
+          'set -e' \
+          '' \
+          'if [ "$UP_EXIT" != "0" ]; then' \
+          '  echo "ERROR: docker compose up exited with code $UP_EXIT"' \
+          '  echo "--- Container status ---"' \
+          '  $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml ps 2>&1 || true' \
+          '  echo "--- Service logs (last 80 lines) ---"' \
+          '  $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml logs --tail=80 2>&1 || true' \
+          '  echo "--- All containers on host ---"' \
+          '  docker ps -a 2>&1 || true' \
           '  exit 1' \
           'fi' \
           '' \
-          'echo "Compose: $COMPOSE_BIN"' \
-          'echo "Stopping previous containers..."' \
-          '$COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml down || true' \
-          '' \
-          'echo "Building images from pre-built JARs..."' \
-          '$COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml build' \
-          '' \
-          'echo "Starting containers..."' \
-          'if ! timeout "$REMOTE_COMPOSE_TIMEOUT" $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml up -d; then' \
-          '  echo "ERROR: docker compose up failed. Logs:"' \
-          '  $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml logs --tail=100 || true' \
-          '  exit 1' \
-          'fi' \
-          '' \
-          'echo "Container status:"' \
-          '$COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml ps')"
+          'echo "=== Final container status ==="' \
+          '$COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml ps 2>&1 || true')"
 
         if ! timeout "$SSH_DEPLOY_TIMEOUT" \
              ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" \
-             "REMOTE_DEPLOY_PATH=\"$EFFECTIVE_DEPLOY_PATH\" REMOTE_COMPOSE_TIMEOUT=\"$COMPOSE_DEPLOY_TIMEOUT\" bash -s" \
+             "REMOTE_DEPLOY_PATH=\"$EFFECTIVE_DEPLOY_PATH\" bash -s" \
              <<< "$REMOTE_SCRIPT"; then
           notify_deploy "🚨 Deploy FAILED — ${CI_PROJECT_PATH} (${CI_COMMIT_REF_NAME}) on ${DEPLOY_HOST}"
           echo "ERROR: Remote deploy failed"
