@@ -25,6 +25,30 @@ services:
     networks:
       - match-network
 
+  user-service:
+    build:
+      context: ./User Service
+      dockerfile: Dockerfile
+    image: user-service:latest
+    container_name: user-service
+    ports:
+      - "8082:8082"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://users-postgres:5432/users_db
+      SPRING_DATASOURCE_USERNAME: users_user
+      SPRING_DATASOURCE_PASSWORD: users_pass
+      SPRING_DATA_REDIS_HOST: users-redis
+      SPRING_DATA_REDIS_PORT: 6379
+      USERS_AUTH_JWT_SECRET: replace-this-with-at-least-32-characters-secret
+      USERS_AUTH_RETURN_DEBUG_OTP: "true"
+    depends_on:
+      users-postgres:
+        condition: service_healthy
+      users-redis:
+        condition: service_started
+    networks:
+      - match-network
+
   postgres:
     image: postgres:15
     container_name: postgres
@@ -51,6 +75,35 @@ services:
       - "6379:6379"
     volumes:
       - redis_data:/data
+    networks:
+      - match-network
+
+  users-postgres:
+    image: postgres:15
+    container_name: users-postgres
+    environment:
+      POSTGRES_DB: users_db
+      POSTGRES_USER: users_user
+      POSTGRES_PASSWORD: users_pass
+    ports:
+      - "5434:5432"
+    volumes:
+      - users_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U users_user -d users_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - match-network
+
+  users-redis:
+    image: redis:7
+    container_name: users-redis
+    ports:
+      - "6381:6379"
+    volumes:
+      - users_redis_data:/data
     networks:
       - match-network
 
@@ -83,6 +136,8 @@ services:
 volumes:
   postgres_data:
   redis_data:
+  users_postgres_data:
+  users_redis_data:
 
 networks:
   match-network:
