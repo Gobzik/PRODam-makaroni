@@ -337,7 +337,6 @@ user_deploy:
       when: manual
     - if: '$CI_COMMIT_BRANCH == "develop"'
       when: manual
-    - when: never
   script:
     - 'SERVICE_DIR="$CI_PROJECT_DIR/User Service"'
     - 'echo "Service dir: [$SERVICE_DIR]"'

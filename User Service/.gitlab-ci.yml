@@ -63,7 +63,6 @@ deploy:
       when: manual
     - if: '$CI_COMMIT_BRANCH == "develop"'
       when: manual
-    - when: never
   script:
     - echo "Starting deploy (choose Docker registry or SSH by setting CI variables)"
 
