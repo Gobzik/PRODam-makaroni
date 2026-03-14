@@ -116,7 +116,13 @@ deploy:
         echo "Found JAR file: $JAR_FILE ($JAR_FILENAME)"
         echo "File size: $(du -h "$JAR_FILE" | cut -f1)"
       
-        # Копирование файла на сервер
+        echo "Ensuring remote directory exists: $DEPLOY_PATH"
+        ssh -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -p "${DEPLOY_PORT:-22}" \
+          "$DEPLOY_USER@$DEPLOY_HOST" "mkdir -p $DEPLOY_PATH" || {
+          echo "ERROR: Failed to create remote directory"
+          exit 1
+        }
+
         echo "Copying JAR to $DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/$JAR_FILENAME"
         scp -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -P "${DEPLOY_PORT:-22}" \
           "$JAR_FILE" "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/$JAR_FILENAME" || {
@@ -126,7 +132,6 @@ deploy:
       
         echo "✅ File copied successfully"
       
-        # Перезапуск приложения
         if [ -n "$DEPLOY_RESTART_CMD" ]; then
           echo "Running restart command: $DEPLOY_RESTART_CMD"
           ssh -p "${DEPLOY_PORT:-22}" "$DEPLOY_USER@$DEPLOY_HOST" \
