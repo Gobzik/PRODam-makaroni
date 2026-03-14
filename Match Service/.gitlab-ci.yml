@@ -61,10 +61,13 @@ deploy:
 
     # Option B: SSH deploy to VM with base64 key
     - |
-      if [ -n "$DEPLOY_SSH_KEY_B64" ] && [ -n "$DEPLOY_HOST" ] && [ -n "$DEPLOY_USER" ] && [ -n "$DEPLOY_PATH" ]; then
+      if [ -n "$DEPLOY_SSH_KEY_B64" ] && [ -n "$DEPLOY_HOST" ] && [ -n "$DEPLOY_USER" ]; then
         echo "========================================="
         echo "Using SSH deploy with base64 key"
         echo "========================================="
+        
+        # Fallback value for DEPLOY_PATH if not set
+        DEPLOY_PATH="${DEPLOY_PATH:-/home/$DEPLOY_USER/match-service}"
       
         # Установка необходимых пакетов
         apt-get update -qq
@@ -115,26 +118,34 @@ deploy:
         JAR_FILENAME=$(basename "$JAR_FILE")
         echo "Found JAR file: $JAR_FILE ($JAR_FILENAME)"
         echo "File size: $(du -h "$JAR_FILE" | cut -f1)"
-        # Создание директории на сервере (если еe нет)
+        
+        # Создание директории на сервере с фоллбэком
         echo "Ensuring remote directory exists: $DEPLOY_PATH"
-        if ssh -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -p "${DEPLOY_PORT:-22}" "$DEPLOY_USER@$DEPLOY_HOST" "[ -d $DEPLOY_PATH ]"; then
-          echo "Directory exists."
+        
+        create_remote_dir() {
+            local dir="$1"
+            # 1. Try directly
+            ssh -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -p "${DEPLOY_PORT:-22}" "$DEPLOY_USER@$DEPLOY_HOST" "mkdir -p $dir" && return 0
+            
+            # 2. Try sudo (non-interactive)
+            echo "Direct mkdir failed. Trying sudo..."
+            ssh -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -p "${DEPLOY_PORT:-22}" "$DEPLOY_USER@$DEPLOY_HOST" "sudo -n mkdir -p $dir && sudo -n chown $DEPLOY_USER $dir" && return 0
+            
+            return 1
+        }
+        
+        if create_remote_dir "$DEPLOY_PATH"; then
+            echo "Directory $DEPLOY_PATH is ready."
         else
-          echo "Directory does not exist. Attempting to create..."
-          # 1. Пробуем создать напрямую (если есть права)
-          ssh -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -p "${DEPLOY_PORT:-22}" \
-            "$DEPLOY_USER@$DEPLOY_HOST" "mkdir -p $DEPLOY_PATH" || {
-            echo "Direct mkdir failed. Trying sudo (non-interactive)..."
-            # 2. Пробуем через sudo (если настроен NOPASSWD)
-            ssh -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -p "${DEPLOY_PORT:-22}" \
-              "$DEPLOY_USER@$DEPLOY_HOST" "sudo -n mkdir -p $DEPLOY_PATH && sudo -n chown $DEPLOY_USER $DEPLOY_PATH" || {
-              echo "ERROR: Failed to create remote directory '$DEPLOY_PATH'."
-              echo "Reason: 'mkdir' failed and 'sudo' requires a password."
-              echo "Action required: SSH into $DEPLOY_HOST and run:"
-              echo "  sudo mkdir -p $DEPLOY_PATH && sudo chown $DEPLOY_USER $DEPLOY_PATH"
-              exit 1
-            }
-          }
+            echo "Failed to create $DEPLOY_PATH defined in variable."
+            echo "Falling back to home directory..."
+            DEPLOY_PATH="/home/$DEPLOY_USER/match-service"
+            if create_remote_dir "$DEPLOY_PATH"; then
+                echo "Fallback directory $DEPLOY_PATH created."
+            else
+                echo "ERROR: Failed to create deployment directory (both configured and fallback)."
+                exit 1
+            fi
         fi
 
         echo "Copying JAR to $DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/$JAR_FILENAME"
