@@ -60,9 +60,7 @@ deploy:
   needs: ["user_build"]
   rules:
     - if: '$CI_COMMIT_BRANCH == "master"'
-      when: manual
     - if: '$CI_COMMIT_BRANCH == "develop"'
-      when: manual
   script:
     - echo "Starting deploy (choose Docker registry or SSH by setting CI variables)"
 

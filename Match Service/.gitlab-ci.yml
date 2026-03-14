@@ -41,7 +41,6 @@ deploy:
   rules:
     - if: '$CI_COMMIT_BRANCH == "master"'
     - if: '$CI_COMMIT_BRANCH == "develop"'
-      when: manual
   script:
     - echo "Starting deploy (choose Docker registry or SSH by setting CI variables)"
 
@@ -282,10 +281,6 @@ user_build:
   rules:
     - if: '$CI_COMMIT_BRANCH == "develop"'
     - if: '$CI_COMMIT_BRANCH == "master"'
-    - changes:
-        - "User Service/**/*"
-        - "User Service/.gitlab-ci.yml"
-        - ".gitlab-ci.yml"
   artifacts:
     paths:
       - "User Service/build/libs/"
@@ -302,10 +297,7 @@ user_lint:
   rules:
     - if: '$CI_COMMIT_BRANCH == "develop"'
     - if: '$CI_COMMIT_BRANCH == "master"'
-    - changes:
-        - "User Service/**/*"
-        - "User Service/.gitlab-ci.yml"
-        - ".gitlab-ci.yml"
+
 
 user_test:
   stage: test
@@ -318,10 +310,6 @@ user_test:
   rules:
     - if: '$CI_COMMIT_BRANCH == "develop"'
     - if: '$CI_COMMIT_BRANCH == "master"'
-    - changes:
-        - "User Service/**/*"
-        - "User Service/.gitlab-ci.yml"
-        - ".gitlab-ci.yml"
   artifacts:
     when: always
     reports:
@@ -334,9 +322,7 @@ user_deploy:
   needs: ["user_build"]
   rules:
     - if: '$CI_COMMIT_BRANCH == "master"'
-      when: manual
     - if: '$CI_COMMIT_BRANCH == "develop"'
-      when: manual
   script:
     - 'SERVICE_DIR="$CI_PROJECT_DIR/User Service"'
     - 'echo "Service dir: [$SERVICE_DIR]"'
