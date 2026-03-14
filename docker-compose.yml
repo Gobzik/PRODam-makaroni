@@ -4,9 +4,8 @@ services:
       context: .
       dockerfile: Dockerfile.deploy
     image: match-service:latest
-    container_name: match-service
     ports:
-      - "8080:8080"
+      - "${MATCH_SERVICE_PORT:-8080}:8080"
     environment:
       SPRING_PROFILES_ACTIVE: docker
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/match_db
@@ -30,9 +29,8 @@ services:
       context: ./User Service
       dockerfile: Dockerfile
     image: user-service:latest
-    container_name: user-service
     ports:
-      - "8082:8082"
+      - "${USER_SERVICE_PORT:-8082}:8082"
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://users-postgres:5432/users_db
       SPRING_DATASOURCE_USERNAME: users_user
@@ -51,13 +49,12 @@ services:
 
   postgres:
     image: postgres:15
-    container_name: postgres
     environment:
       POSTGRES_DB: match_db
       POSTGRES_USER: match_user
       POSTGRES_PASSWORD: match_pass
     ports:
-      - "5432:5432"
+      - "${MATCH_POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -70,9 +67,8 @@ services:
 
   redis:
     image: redis:7
-    container_name: redis
     ports:
-      - "6379:6379"
+      - "${MATCH_REDIS_PORT:-6379}:6379"
     volumes:
       - redis_data:/data
     networks:
@@ -80,13 +76,12 @@ services:
 
   users-postgres:
     image: postgres:15
-    container_name: users-postgres
     environment:
       POSTGRES_DB: users_db
       POSTGRES_USER: users_user
       POSTGRES_PASSWORD: users_pass
     ports:
-      - "5434:5432"
+      - "${USER_POSTGRES_PORT:-5434}:5432"
     volumes:
       - users_postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -99,9 +94,8 @@ services:
 
   users-redis:
     image: redis:7
-    container_name: users-redis
     ports:
-      - "6381:6379"
+      - "${USER_REDIS_PORT:-6381}:6379"
     volumes:
       - users_redis_data:/data
     networks:
@@ -109,22 +103,20 @@ services:
 
   zookeeper:
     image: confluentinc/cp-zookeeper:7.6.1
-    container_name: zookeeper
     environment:
       ZOOKEEPER_CLIENT_PORT: 2181
       ZOOKEEPER_TICK_TIME: 2000
     ports:
-      - "2181:2181"
+      - "${ZOOKEEPER_PORT:-2181}:2181"
     networks:
       - match-network
 
   kafka:
     image: confluentinc/cp-kafka:7.6.1
-    container_name: kafka
     depends_on:
       - zookeeper
     ports:
-      - "9092:9092"
+      - "${KAFKA_PORT:-9092}:9092"
     environment:
       KAFKA_BROKER_ID: 1
       KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181

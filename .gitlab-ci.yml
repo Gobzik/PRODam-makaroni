@@ -185,6 +185,9 @@ deploy:
           'echo "=== Stopping previous deployment (--remove-orphans) ==="' \
           '$COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml down --remove-orphans 2>&1 || true' \
           '' \
+          'echo "=== Removing legacy fixed-name containers (if any) ==="' \
+          'docker rm -f match-service user-service postgres redis users-postgres users-redis zookeeper kafka 2>&1 || true' \
+          '' \
           'echo "=== Pulling infrastructure images ==="' \
           '$COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml pull --ignore-pull-failures 2>&1 || echo "WARN: some images could not be pulled (may use cache)"' \
           '' \
