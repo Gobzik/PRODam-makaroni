@@ -180,7 +180,7 @@ deploy:
 
         echo "Copying docker-compose and Dockerfile to $DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/"
         scp -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -P "${DEPLOY_PORT:-22}" \
-          "../docker-compose.prod.yml" "Dockerfile" \
+          "../docker-compose.yml" "Dockerfile" \
           "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/" || {
           echo "ERROR: Failed to copy deploy files"
           exit 1
