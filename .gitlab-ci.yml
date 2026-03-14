@@ -147,38 +147,35 @@ deploy:
 
         # ── Запуск docker compose на сервере ────────────────────────────────────
         echo "Running docker compose on remote host..."
-        REMOTE_SCRIPT="$(cat <<'REMOTE_EOF'
-set -euo pipefail
-cd "$REMOTE_DEPLOY_PATH"
-
-if docker compose version >/dev/null 2>&1; then
-  COMPOSE_BIN="docker compose"
-elif command -v docker-compose >/dev/null 2>&1; then
-  COMPOSE_BIN="docker-compose"
-else
-  echo "ERROR: docker compose / docker-compose not found on server"
-  exit 1
-fi
-
-echo "Compose: $COMPOSE_BIN"
-echo "Stopping previous containers..."
-$COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml down || true
-
-echo "Building images from pre-built JARs..."
-$COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml build
-
-echo "Starting containers..."
-if ! timeout "$REMOTE_COMPOSE_TIMEOUT" \
-     $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml up -d; then
-  echo "ERROR: docker compose up failed. Logs:"
-  $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml logs --tail=100 || true
-  exit 1
-fi
-
-echo "Container status:"
-$COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml ps
-REMOTE_EOF
-)"
+        REMOTE_SCRIPT="$(printf '%s\n' \
+          'set -euo pipefail' \
+          'cd "$REMOTE_DEPLOY_PATH"' \
+          '' \
+          'if docker compose version >/dev/null 2>&1; then' \
+          '  COMPOSE_BIN="docker compose"' \
+          'elif command -v docker-compose >/dev/null 2>&1; then' \
+          '  COMPOSE_BIN="docker-compose"' \
+          'else' \
+          '  echo "ERROR: docker compose / docker-compose not found on server"' \
+          '  exit 1' \
+          'fi' \
+          '' \
+          'echo "Compose: $COMPOSE_BIN"' \
+          'echo "Stopping previous containers..."' \
+          '$COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml down || true' \
+          '' \
+          'echo "Building images from pre-built JARs..."' \
+          '$COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml build' \
+          '' \
+          'echo "Starting containers..."' \
+          'if ! timeout "$REMOTE_COMPOSE_TIMEOUT" $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml up -d; then' \
+          '  echo "ERROR: docker compose up failed. Logs:"' \
+          '  $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml logs --tail=100 || true' \
+          '  exit 1' \
+          'fi' \
+          '' \
+          'echo "Container status:"' \
+          '$COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml ps')"
 
         if ! timeout "$SSH_DEPLOY_TIMEOUT" \
              ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" \
