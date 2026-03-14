@@ -1,0 +1,49 @@
+variables:
+  GRADLE_USER_HOME: "$CI_PROJECT_DIR/.gradle"
+
+before_script:
+  - 'SERVICE_DIR="$CI_PROJECT_DIR/User Service"'
+  - 'echo "Service dir: [$SERVICE_DIR]"'
+  - 'cd "$SERVICE_DIR"'
+
+user_build:
+  stage: build
+  image: gradle:8-jdk17
+  script:
+    - gradle clean assemble --no-daemon --stacktrace
+  rules:
+    - changes:
+        - "User Service/**/*"
+        - "User Service/.gitlab-ci.yml"
+        - ".gitlab-ci.yml"
+  artifacts:
+    paths:
+      - "User Service/build/libs/"
+    expire_in: 1 day
+
+user_lint:
+  stage: test
+  image: gradle:8-jdk17
+  script:
+    - gradle check --no-daemon
+  rules:
+    - changes:
+        - "User Service/**/*"
+        - "User Service/.gitlab-ci.yml"
+        - ".gitlab-ci.yml"
+
+user_test:
+  stage: test
+  image: gradle:8-jdk17
+  script:
+    - gradle test --no-daemon
+  rules:
+    - changes:
+        - "User Service/**/*"
+        - "User Service/.gitlab-ci.yml"
+        - ".gitlab-ci.yml"
+  artifacts:
+    when: always
+    reports:
+      junit: "User Service/build/test-results/test/TEST-*.xml"
+

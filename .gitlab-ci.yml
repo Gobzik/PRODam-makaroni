@@ -3,8 +3,202 @@
 
 include:
   - local: 'Match Service/.gitlab-ci.yml'
+  - local: 'User Service/.gitlab-ci.yml'
 
 stages:
   - build
   - test
   - deploy
+
+.deploy_template:
+  stage: deploy
+  image: ubuntu:22.04
+  timeout: 30m
+  script:
+    - set -euo pipefail
+    - 'SERVICE_DIR="${SERVICE_DIR:?SERVICE_DIR is required}"'
+    - 'DEPLOY_SERVICE_NAME="${DEPLOY_SERVICE_NAME:?DEPLOY_SERVICE_NAME is required}"'
+    - 'JAR_GLOB="${JAR_GLOB:-build/libs/*.jar}"'
+    - echo "Starting deploy for ${DEPLOY_SERVICE_NAME}"
+    - cd "$SERVICE_DIR"
+    - |
+      notify_deploy() {
+        local text="$1"
+
+        if [ -n "${SLACK_WEBHOOK_URL:-}" ] && command -v curl >/dev/null 2>&1; then
+          curl -fsS -X POST -H 'Content-type: application/json' \
+            --data "{\"text\":\"${text}\"}" "$SLACK_WEBHOOK_URL" >/dev/null || true
+        fi
+
+        if [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_CHAT_ID:-}" ] && command -v curl >/dev/null 2>&1; then
+          curl -fsS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
+            --data-urlencode "text=${text}" >/dev/null || true
+        fi
+      }
+
+      echo "========================================="
+      echo "Using SSH deploy with base64 key"
+      echo "========================================="
+
+      if [ -z "${DEPLOY_SSH_KEY_B64:-}" ] || [ -z "${DEPLOY_HOST:-}" ] || [ -z "${DEPLOY_USER:-}" ]; then
+        echo "SSH deploy variables not set; skipping SSH deploy"
+        echo "Required: DEPLOY_SSH_KEY_B64, DEPLOY_HOST, DEPLOY_USER"
+        exit 0
+      fi
+
+      DEPLOY_PATH="${DEPLOY_PATH:-/home/$DEPLOY_USER/$DEPLOY_SERVICE_NAME}"
+      DEPLOY_COMPOSE_FILE="${DEPLOY_COMPOSE_FILE:-docker-compose.yml}"
+      SSH_DEPLOY_TIMEOUT="${SSH_DEPLOY_TIMEOUT:-600}"
+      COMPOSE_DEPLOY_TIMEOUT="${COMPOSE_DEPLOY_TIMEOUT:-300}"
+      COMPOSE_BUILD_ENABLED="${COMPOSE_BUILD_ENABLED:-true}"
+
+      apt-get update -qq
+      apt-get install -y -qq openssh-client curl
+
+      export HOME=/root
+      mkdir -p "$HOME/.ssh"
+      chmod 700 "$HOME/.ssh"
+
+      echo "$DEPLOY_SSH_KEY_B64" | base64 -d > "$HOME/.ssh/id_rsa"
+      chmod 600 "$HOME/.ssh/id_rsa"
+
+      ssh-keygen -l -f "$HOME/.ssh/id_rsa" >/dev/null || {
+        echo "ERROR: Invalid SSH key format"
+        exit 1
+      }
+
+      ssh-keyscan -p "${DEPLOY_PORT:-22}" -H "$DEPLOY_HOST" >> "$HOME/.ssh/known_hosts" 2>/dev/null
+
+      ssh -o StrictHostKeyChecking=yes -o ConnectTimeout=5 -p "${DEPLOY_PORT:-22}" \
+        "$DEPLOY_USER@$DEPLOY_HOST" "echo 'SSH connection successful'" >/dev/null || {
+        echo "ERROR: Cannot connect to server"
+        exit 1
+      }
+
+      JAR_FILE=$(ls ${JAR_GLOB} 2>/dev/null | grep -v '\-plain\.jar' | head -n 1 || true)
+      if [ -z "$JAR_FILE" ]; then
+        echo "No jar found to deploy; checked: ${JAR_GLOB}"
+        ls -la build/libs/ || true
+        exit 1
+      fi
+
+      create_remote_dir() {
+        local dir="$1"
+        ssh -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -p "${DEPLOY_PORT:-22}" \
+          "$DEPLOY_USER@$DEPLOY_HOST" "mkdir -p $dir" && return 0
+
+        ssh -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -p "${DEPLOY_PORT:-22}" \
+          "$DEPLOY_USER@$DEPLOY_HOST" "sudo -n mkdir -p $dir && sudo -n chown $DEPLOY_USER $dir" && return 0
+
+        return 1
+      }
+
+      if ! create_remote_dir "$DEPLOY_PATH"; then
+        DEPLOY_PATH="/home/$DEPLOY_USER/$DEPLOY_SERVICE_NAME"
+        create_remote_dir "$DEPLOY_PATH" || {
+          echo "ERROR: Failed to create deployment directory"
+          exit 1
+        }
+      fi
+
+      scp -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -P "${DEPLOY_PORT:-22}" \
+        "$JAR_FILE" "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/app.jar"
+
+      scp -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -P "${DEPLOY_PORT:-22}" \
+        "$CI_PROJECT_DIR/docker-compose.yml" "$SERVICE_DIR/Dockerfile" \
+        "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/"
+
+      REMOTE_COMPOSE_SCRIPT="$(printf '%s\n' \
+        'set -euo pipefail' \
+        'DEPLOY_PATH="$REMOTE_DEPLOY_PATH"' \
+        'DEPLOY_COMPOSE_FILE="$REMOTE_DEPLOY_COMPOSE_FILE"' \
+        'COMPOSE_DEPLOY_TIMEOUT="$REMOTE_COMPOSE_DEPLOY_TIMEOUT"' \
+        'COMPOSE_BUILD_ENABLED="$REMOTE_COMPOSE_BUILD_ENABLED"' \
+        '' \
+        'cd "$DEPLOY_PATH"' \
+        'if [ ! -f "$DEPLOY_COMPOSE_FILE" ]; then' \
+        '  echo "ERROR: Compose file $DEPLOY_COMPOSE_FILE not found"' \
+        '  exit 1' \
+        'fi' \
+        'if docker compose version >/dev/null 2>&1; then' \
+        '  COMPOSE_BIN="docker compose"' \
+        'elif command -v docker-compose >/dev/null 2>&1; then' \
+        '  COMPOSE_BIN="docker-compose"' \
+        'else' \
+        '  echo "ERROR: docker compose / docker-compose not found"' \
+        '  exit 1' \
+        'fi' \
+        'run_compose() {' \
+        '  local cmd="$1"' \
+        '  if command -v timeout >/dev/null 2>&1; then' \
+        '    timeout "$COMPOSE_DEPLOY_TIMEOUT" sh -lc "$cmd"' \
+        '  else' \
+        '    sh -lc "$cmd"' \
+        '  fi' \
+        '}' \
+        'run_compose "$COMPOSE_BIN -f \"$DEPLOY_COMPOSE_FILE\" down" || true' \
+        'run_compose "$COMPOSE_BIN -f \"$DEPLOY_COMPOSE_FILE\" pull" || true' \
+        'if [ "$COMPOSE_BUILD_ENABLED" = "true" ]; then' \
+        '  run_compose "$COMPOSE_BIN -f \"$DEPLOY_COMPOSE_FILE\" build"' \
+        'fi' \
+        'run_compose "$COMPOSE_BIN -f \"$DEPLOY_COMPOSE_FILE\" up -d"' \
+        'run_compose "$COMPOSE_BIN -f \"$DEPLOY_COMPOSE_FILE\" ps"')"
+
+      if ! timeout "$SSH_DEPLOY_TIMEOUT" ssh -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -p "${DEPLOY_PORT:-22}" \
+        "$DEPLOY_USER@$DEPLOY_HOST" \
+        "REMOTE_DEPLOY_PATH=\"$DEPLOY_PATH\" REMOTE_DEPLOY_COMPOSE_FILE=\"$DEPLOY_COMPOSE_FILE\" REMOTE_COMPOSE_DEPLOY_TIMEOUT=\"$COMPOSE_DEPLOY_TIMEOUT\" REMOTE_COMPOSE_BUILD_ENABLED=\"$COMPOSE_BUILD_ENABLED\" bash -s" \
+        <<< "$REMOTE_COMPOSE_SCRIPT"
+      then
+        notify_deploy "Deploy FAILED for ${DEPLOY_SERVICE_NAME} (${CI_PROJECT_PATH}:${CI_COMMIT_REF_NAME}) on ${DEPLOY_HOST}"
+        exit 1
+      fi
+
+      notify_deploy "Deploy SUCCESS for ${DEPLOY_SERVICE_NAME} (${CI_PROJECT_PATH}:${CI_COMMIT_REF_NAME}) on ${DEPLOY_HOST}"
+
+deploy_match:
+  extends: .deploy_template
+  needs: ["match_build"]
+  variables:
+    SERVICE_DIR: "$CI_PROJECT_DIR/Match Service"
+    DEPLOY_SERVICE_NAME: "match-service"
+    JAR_GLOB: "build/libs/*.jar"
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "master"'
+      changes:
+        - "Match Service/**/*"
+        - "docker-compose.yml"
+      when: manual
+    - if: '$CI_COMMIT_BRANCH == "develop"'
+      changes:
+        - "Match Service/**/*"
+        - "docker-compose.yml"
+      when: manual
+    - when: never
+  environment:
+    name: production
+    url: https://example.com
+
+deploy_user:
+  extends: .deploy_template
+  needs: ["user_build"]
+  variables:
+    SERVICE_DIR: "$CI_PROJECT_DIR/User Service"
+    DEPLOY_SERVICE_NAME: "user-service"
+    JAR_GLOB: "build/libs/*.jar"
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "master"'
+      changes:
+        - "User Service/**/*"
+        - "docker-compose.yml"
+      when: manual
+    - if: '$CI_COMMIT_BRANCH == "develop"'
+      changes:
+        - "User Service/**/*"
+        - "docker-compose.yml"
+      when: manual
+    - when: never
+  environment:
+    name: production
+    url: https://example.com
+
