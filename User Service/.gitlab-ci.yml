@@ -15,14 +15,6 @@ user_build:
   stage: build
   script:
     - ./gradlew clean assemble --no-daemon --stacktrace
-  rules:
-    - exists:
-        - "User Service/build.gradle.kts"
-        - "User Service/settings.gradle.kts"
-      changes:
-        - "User Service/**/*"
-        - "User Service/.gitlab-ci.yml"
-        - ".gitlab-ci.yml"
   artifacts:
     paths:
       - "User Service/build/libs/"
