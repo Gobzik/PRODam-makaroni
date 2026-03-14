@@ -24,32 +24,12 @@ build:
 lint:
   stage: test
   image: gradle:8-jdk17
-  services:
-    - name: postgres:15
-      alias: postgres
-  variables:
-    POSTGRES_DB: match_db
-    POSTGRES_USER: match_user
-    POSTGRES_PASSWORD: match_pass
-    SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/match_db
-    SPRING_DATASOURCE_USERNAME: match_user
-    SPRING_DATASOURCE_PASSWORD: match_pass
   script:
     - gradle check --no-daemon
 
 test:
   stage: test
   image: gradle:8-jdk17
-  services:
-    - name: postgres:15
-      alias: postgres
-  variables:
-    POSTGRES_DB: match_db
-    POSTGRES_USER: match_user
-    POSTGRES_PASSWORD: match_pass
-    SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/match_db
-    SPRING_DATASOURCE_USERNAME: match_user
-    SPRING_DATASOURCE_PASSWORD: match_pass
   script:
     - gradle test --no-daemon
   artifacts:
@@ -127,10 +107,7 @@ deploy:
       
         # Поиск JAR файла
         echo "Looking for JAR file..."
-        JAR_FILE=$(ls build/libs/*.jar 2>/dev/null | grep -v -- '-plain\.jar$' | head -n 1 || true)
-        if [ -z "$JAR_FILE" ]; then
-          JAR_FILE=$(ls build/libs/*.jar 2>/dev/null | head -n 1 || true)
-        fi
+        JAR_FILE=$(ls build/libs/*.jar 2>/dev/null | head -n 1 || true)
         if [ -z "$JAR_FILE" ]; then
           echo "No jar found to deploy; ensure build produced artifacts"
           echo "Contents of build/libs:"
@@ -179,59 +156,7 @@ deploy:
         }
       
         echo "✅ File copied successfully"
-
-        echo "Updating current.jar symlink"
-        ssh -p "${DEPLOY_PORT:-22}" "$DEPLOY_USER@$DEPLOY_HOST" \
-          "cd $DEPLOY_PATH && ln -sfn $JAR_FILENAME current.jar"
-
-        echo "Creating/Updating remote start.sh"
-        cat > start.sh <<'EOF'
-        #!/usr/bin/env bash
-        set -euo pipefail
-
-        APP_DIR="$(cd "$(dirname "$0")" && pwd)"
-        PID_FILE="$APP_DIR/app.pid"
-        LOG_FILE="$APP_DIR/app.log"
-        JAR_FILE="$APP_DIR/current.jar"
-
-        if [ ! -f "$JAR_FILE" ]; then
-          echo "ERROR: $JAR_FILE not found"
-          exit 1
-        fi
-
-        if [ -f "$PID_FILE" ] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then
-          kill "$(cat "$PID_FILE")" || true
-          sleep 2
-        fi
-
-        nohup java ${JAVA_OPTS:-"-Xms256m -Xmx512m"} \
-          -jar "$JAR_FILE" \
-          --server.address=0.0.0.0 \
-          --server.port=${SERVER_PORT:-8080} \
-          --spring.profiles.active=${SPRING_PROFILES_ACTIVE:-docker} \
-          > "$LOG_FILE" 2>&1 &
-
-        echo $! > "$PID_FILE"
-        echo "Service started with PID $(cat "$PID_FILE")"
-        EOF
-        chmod +x start.sh
-        scp -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -P "${DEPLOY_PORT:-22}" \
-          start.sh "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/start.sh"
-        rm -f start.sh
-
-        echo "Writing runtime env file on VM"
-        ssh -p "${DEPLOY_PORT:-22}" "$DEPLOY_USER@$DEPLOY_HOST" "cat > $DEPLOY_PATH/app.env <<EOF
-        JAVA_OPTS=${JAVA_OPTS:--Xms256m -Xmx512m}
-        SPRING_PROFILES_ACTIVE=${SPRING_PROFILES_ACTIVE:-docker}
-        SPRING_DATASOURCE_URL=${SPRING_DATASOURCE_URL:-jdbc:postgresql://postgres:5432/match_db}
-        SPRING_DATASOURCE_USERNAME=${SPRING_DATASOURCE_USERNAME:-match_user}
-        SPRING_DATASOURCE_PASSWORD=${SPRING_DATASOURCE_PASSWORD:-match_pass}
-        SPRING_DATA_REDIS_HOST=${SPRING_DATA_REDIS_HOST:-redis}
-        SPRING_DATA_REDIS_PORT=${SPRING_DATA_REDIS_PORT:-6379}
-        SPRING_KAFKA_BOOTSTRAP_SERVERS=${SPRING_KAFKA_BOOTSTRAP_SERVERS:-kafka:9092}
-        EOF
-        chmod 600 $DEPLOY_PATH/app.env"
-
+      
         if [ -n "$DEPLOY_RESTART_CMD" ]; then
           echo "Running restart command: $DEPLOY_RESTART_CMD"
           ssh -p "${DEPLOY_PORT:-22}" "$DEPLOY_USER@$DEPLOY_HOST" \
@@ -239,39 +164,15 @@ deploy:
             echo "WARNING: Restart command failed"
           }
         else
-          echo "Attempting systemd setup for persistent auto-start"
-          ssh -p "${DEPLOY_PORT:-22}" "$DEPLOY_USER@$DEPLOY_HOST" "cat > /tmp/match-service.service <<EOF
-          [Unit]
-          Description=Match Service
-          After=network.target
-
-          [Service]
-          Type=simple
-          WorkingDirectory=$DEPLOY_PATH
-          EnvironmentFile=$DEPLOY_PATH/app.env
-          ExecStart=/usr/bin/env bash -lc 'java \$JAVA_OPTS -jar $DEPLOY_PATH/current.jar --server.address=0.0.0.0 --server.port=8080 --spring.profiles.active=\${SPRING_PROFILES_ACTIVE:-docker}'
-          Restart=always
-          RestartSec=5
-          User=$DEPLOY_USER
-
-          [Install]
-          WantedBy=multi-user.target
-          EOF"
-
-          if ssh -p "${DEPLOY_PORT:-22}" "$DEPLOY_USER@$DEPLOY_HOST" "sudo -n mv /tmp/match-service.service /etc/systemd/system/match-service.service && sudo -n systemctl daemon-reload && sudo -n systemctl enable --now match-service"; then
-            echo "systemd service enabled and started"
-            ssh -p "${DEPLOY_PORT:-22}" "$DEPLOY_USER@$DEPLOY_HOST" "sudo -n systemctl status match-service --no-pager -l | head -n 20" || true
-            ssh -p "${DEPLOY_PORT:-22}" "$DEPLOY_USER@$DEPLOY_HOST" "sudo -n ufw allow 8080/tcp" || true
-          else
-            echo "No sudo/systemd access, fallback to user-level start.sh"
-            ssh -p "${DEPLOY_PORT:-22}" "$DEPLOY_USER@$DEPLOY_HOST" \
-              "cd $DEPLOY_PATH && chmod +x start.sh && ./start.sh"
-          fi
+          echo "Checking for restart script..."
+          ssh -p "${DEPLOY_PORT:-22}" "$DEPLOY_USER@$DEPLOY_HOST" \
+            "if [ -f $DEPLOY_PATH/restart.sh ]; then
+               echo 'Found restart.sh, executing...'
+               cd $DEPLOY_PATH && chmod +x restart.sh && ./restart.sh
+             else
+               echo 'No restart.sh found, deployment complete'
+             fi" || true
         fi
-
-        echo "Verifying port 8080 on VM"
-        ssh -p "${DEPLOY_PORT:-22}" "$DEPLOY_USER@$DEPLOY_HOST" \
-          "sleep 2; ss -ltnp | grep ':8080' || true"
       
         echo "========================================="
         echo "✅ SSH deploy completed successfully!"
