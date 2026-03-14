@@ -1,7 +1,7 @@
 services:
   match-service:
     build:
-      context: ./Match Service
+      context: .
       dockerfile: Dockerfile
     image: match-service:latest
     container_name: match-service
