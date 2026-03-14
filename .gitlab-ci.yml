@@ -194,20 +194,38 @@ deploy:
           'echo "=== Building application images ==="' \
           '$COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml build 2>&1' \
           '' \
-          'echo "=== Starting containers ==="' \
+          'echo "=== Starting infrastructure containers first ==="' \
           'set +e' \
-          '$COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml up -d 2>&1' \
+          '$COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml up -d postgres users-postgres redis users-redis zookeeper kafka 2>&1' \
           'UP_EXIT=$?' \
           'set -e' \
           '' \
           'if [ "$UP_EXIT" != "0" ]; then' \
-          '  echo "ERROR: docker compose up exited with code $UP_EXIT"' \
+          '  echo "ERROR: infra startup failed with code $UP_EXIT"' \
           '  echo "--- Container status ---"' \
           '  $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml ps 2>&1 || true' \
           '  echo "--- Service logs (last 80 lines) ---"' \
           '  $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml logs --tail=80 2>&1 || true' \
           '  echo "--- All containers on host ---"' \
           '  docker ps -a 2>&1 || true' \
+          '  exit 1' \
+          'fi' \
+          '' \
+          'echo "=== Ensuring required users_db tables exist (safety net) ==="' \
+          '$COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml exec -T users-postgres psql -U users_user -d users_db -v ON_ERROR_STOP=1 -c "CREATE TABLE IF NOT EXISTS audit_events (id VARCHAR(64) PRIMARY KEY, actor_id VARCHAR(64), request_id VARCHAR(64) NOT NULL, event_type VARCHAR(64) NOT NULL, payload_json TEXT NOT NULL, created_at TIMESTAMP NOT NULL); CREATE INDEX IF NOT EXISTS idx_audit_created_at ON audit_events(created_at DESC);" 2>&1' \
+          '' \
+          'echo "=== Starting application containers ==="' \
+          'set +e' \
+          '$COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml up -d match-service user-service 2>&1' \
+          'UP_EXIT=$?' \
+          'set -e' \
+          '' \
+          'if [ "$UP_EXIT" != "0" ]; then' \
+          '  echo "ERROR: application startup failed with code $UP_EXIT"' \
+          '  echo "--- Container status ---"' \
+          '  $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml ps 2>&1 || true' \
+          '  echo "--- Service logs (last 120 lines) ---"' \
+          '  $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml logs --tail=120 match-service user-service 2>&1 || true' \
           '  exit 1' \
           'fi' \
           '' \
