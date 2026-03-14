@@ -24,12 +24,32 @@ build:
 lint:
   stage: test
   image: gradle:8-jdk17
+  services:
+    - name: postgres:15
+      alias: postgres
+  variables:
+    POSTGRES_DB: match_db
+    POSTGRES_USER: match_user
+    POSTGRES_PASSWORD: match_pass
+    SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/match_db
+    SPRING_DATASOURCE_USERNAME: match_user
+    SPRING_DATASOURCE_PASSWORD: match_pass
   script:
     - gradle check --no-daemon
 
 test:
   stage: test
   image: gradle:8-jdk17
+  services:
+    - name: postgres:15
+      alias: postgres
+  variables:
+    POSTGRES_DB: match_db
+    POSTGRES_USER: match_user
+    POSTGRES_PASSWORD: match_pass
+    SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/match_db
+    SPRING_DATASOURCE_USERNAME: match_user
+    SPRING_DATASOURCE_PASSWORD: match_pass
   script:
     - gradle test --no-daemon
   artifacts:
