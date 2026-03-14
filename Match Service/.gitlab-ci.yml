@@ -59,91 +59,30 @@ deploy:
         echo "REGISTRY_URL or REGISTRY_IMAGE not set; skipping docker deploy"
       fi
 
-    # Option B: SSH deploy to VM — works on Ubuntu, Alpine, CentOS by detecting package manager
+    # Option B: SSH deploy to VM (use apk for fast install)
     - |
       if [ -n "$DEPLOY_SSH_PRIVATE_KEY" ] && [ -n "$DEPLOY_HOST" ] && [ -n "$DEPLOY_USER" ] && [ -n "$DEPLOY_PATH" ]; then
-        echo "Using SSH deploy (detecting package manager and preparing SSH client)..."
+        echo "Using SSH deploy (alpine + apk)"
+        apt-get openssh-client bash ca-certificates || true
 
         export HOME=/root
         mkdir -p "$HOME/.ssh"
-        chmod 700 "$HOME/.ssh"
+        printf "%s\n" "$DEPLOY_SSH_PRIVATE_KEY" > "$HOME/.ssh/id_rsa"
+        chmod 600 "$HOME/.ssh/id_rsa"
+        ssh-keyscan -p "${DEPLOY_PORT:-22}" -H "$DEPLOY_HOST" >> "$HOME/.ssh/known_hosts" 2>/dev/null || true
 
-        # detect package manager and install ssh client & ca-certificates if possible
-        if command -v apt-get >/dev/null 2>&1; then
-          echo "Detected apt-get; installing openssh-client..."
-          export DEBIAN_FRONTEND=noninteractive
-          apt-get update -y
-          apt-get install -y --no-install-recommends openssh-client ca-certificates bash || true
-        elif command -v apk >/dev/null 2>&1; then
-          echo "Detected apk; installing openssh-client..."
-          apk add --no-cache openssh-client bash ca-certificates || true
-        elif command -v dnf >/dev/null 2>&1; then
-          echo "Detected dnf; installing openssh-clients..."
-          dnf install -y openssh-clients ca-certificates || true
-        elif command -v yum >/dev/null 2>&1; then
-          echo "Detected yum; installing openssh-clients..."
-          yum install -y openssh-clients ca-certificates || true
-        else
-          echo "No known package manager found; assuming ssh client is already present in the image."
-        fi
-
-        # Populate known_hosts from CI variable if provided, else try ssh-keyscan
-        if [ -n "$SSH_KNOWN_HOSTS" ]; then
-          echo "Using SSH_KNOWN_HOSTS from CI variables."
-          echo "$SSH_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
-          chmod 644 "$HOME/.ssh/known_hosts"
-        else
-          echo "No SSH_KNOWN_HOSTS variable set; attempting ssh-keyscan for $DEPLOY_HOST..."
-          ssh-keyscan -p "${DEPLOY_PORT:-22}" -H "$DEPLOY_HOST" >> "$HOME/.ssh/known_hosts" 2>/dev/null || echo "ssh-keyscan failed or host not reachable; will fallback to permissive StrictHostKeyChecking if necessary"
-        fi
-
-        # Start ssh-agent and add private key (strip CRLFs to handle Windows copied keys)
-        eval "$(ssh-agent -s)" >/dev/null
-        if command -v ssh-add >/dev/null 2>&1; then
-          echo "$DEPLOY_SSH_PRIVATE_KEY" | tr -d '\r' | ssh-add - >/dev/null 2>&1 || true
-        else
-          # Fallback: write key file with secure permissions (avoid printing it)
-          echo "ssh-add not available; falling back to writing private key to id_rsa"
-          printf "%s\n" "$DEPLOY_SSH_PRIVATE_KEY" | tr -d '\r' > "$HOME/.ssh/id_rsa"
-          chmod 600 "$HOME/.ssh/id_rsa"
-        fi
-
-        # Find artifact
         JAR_FILE=$(ls build/libs/*.jar 2>/dev/null | head -n 1 || true)
         if [ -z "$JAR_FILE" ]; then
           echo "No jar found to deploy; ensure build produced artifacts"
           exit 1
         fi
 
-        # Prepare scp options
-        scp_opts="-o BatchMode=yes -o ConnectTimeout=10 -P ${DEPLOY_PORT:-22}"
-
-        # If known_hosts does not contain host, allow fallback to avoid interactive prompt in CI
-        if ! ssh-keygen -F "$DEPLOY_HOST" >/dev/null 2>&1; then
-          echo "Host not found in known_hosts; using StrictHostKeyChecking=no fallback to avoid interactive prompt"
-          scp_opts="$scp_opts -o StrictHostKeyChecking=no"
-        else
-          scp_opts="$scp_opts -o StrictHostKeyChecking=yes"
-        fi
-
-        echo "Copying $JAR_FILE to $DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/"
-        scp $scp_opts "$JAR_FILE" "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/" || {
-          echo "SCP failed; running safe SSH auth diagnostic (no secrets will be printed)..."
-          ssh -vvv -o BatchMode=yes -o ConnectTimeout=10 -p "${DEPLOY_PORT:-22}" ${scp_opts} "$DEPLOY_USER@$DEPLOY_HOST" 'echo "ssh-auth: OK" || echo "ssh-auth: FAIL"' || true
-          echo "Check CI variables: DEPLOY_SSH_PRIVATE_KEY, DEPLOY_USER, DEPLOY_HOST, DEPLOY_PATH, optional DEPLOY_PORT, optional SSH_KNOWN_HOSTS."
-          echo "Ensure the private key matches an authorized key for $DEPLOY_USER on $DEPLOY_HOST and that the key has no passphrase (or that ssh-agent loaded it)."
-          exit 1
-        }
-
-        # Restart step (optional)
+        scp -o StrictHostKeyChecking=yes -P "${DEPLOY_PORT:-22}" "$JAR_FILE" "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/" || exit 1
         if [ -n "$DEPLOY_RESTART_CMD" ]; then
-          echo "Running DEPLOY_RESTART_CMD on remote host..."
           ssh -p "${DEPLOY_PORT:-22}" "$DEPLOY_USER@$DEPLOY_HOST" "$DEPLOY_RESTART_CMD" || true
         else
-          echo "Attempting default restart via ./restart.sh in $DEPLOY_PATH (may fail if not present)..."
           ssh -p "${DEPLOY_PORT:-22}" "$DEPLOY_USER@$DEPLOY_HOST" "cd $DEPLOY_PATH && ./restart.sh || true" || true
         fi
-
       else
         echo "SSH deploy variables not set; skipping SSH deploy"
       fi
@@ -163,6 +102,6 @@ deploy:
 #   - DEPLOY_USER (user on target VM)
 #   - DEPLOY_HOST (target VM IP or hostname)
 #   - DEPLOY_PATH (remote directory to copy artifact to)
-#   - DEPLOY_PORT (optional, default 22)
-#   - DEPLOY_RESTART_CMD (optional, command to restart service)
-#   - SSH_KNOWN_HOSTS (optional; prefer this over ssh-keyscan)
+#   - nooptional: DEPLOY_PORT (default 22)
+#   - optional: DEPLOY_RESTART_CMD (command to restart service, e.g. 'systemctl restart match-service')
+
