@@ -3,7 +3,7 @@
 
 include:
   - local: 'Match Service/.gitlab-ci.yml'
-  - local: 'UserService/.gitlab-ci.yml'
+  - local: 'User Service/.gitlab-ci.yml'
 
 stages:
   - build
