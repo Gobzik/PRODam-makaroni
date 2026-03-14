@@ -2,7 +2,7 @@ services:
   match-service:
     build:
       context: .
-      dockerfile: Dockerfile
+      dockerfile: Dockerfile.deploy
     image: match-service:latest
     container_name: match-service
     ports:
@@ -87,4 +87,3 @@ volumes:
 networks:
   match-network:
     driver: bridge
-
