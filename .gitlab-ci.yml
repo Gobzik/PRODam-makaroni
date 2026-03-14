@@ -74,6 +74,7 @@ deploy:
         ssh-keyscan -p "${DEPLOY_PORT:-22}" -H "$DEPLOY_HOST" >> "$HOME/.ssh/known_hosts" 2>/dev/null
 
         SSH_OPTS="-o StrictHostKeyChecking=yes -o ConnectTimeout=10 -p ${DEPLOY_PORT:-22}"
+        SCP_OPTS="-o StrictHostKeyChecking=yes -o ConnectTimeout=10 -P ${DEPLOY_PORT:-22}"
 
         echo "Testing SSH connection..."
         ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" "echo '✅ SSH connection successful'" || {
@@ -108,14 +109,14 @@ deploy:
         # ── Создание структуры директорий на сервере ────────────────────────────
         echo "Creating directory structure on server (primary): $PRIMARY_DEPLOY_PATH"
         if ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" \
-          "mkdir -p \"$PRIMARY_DEPLOY_PATH/match-service\" \"$PRIMARY_DEPLOY_PATH/user-service\""; then
+          "mkdir -p \"$PRIMARY_DEPLOY_PATH/match-service\" \"$PRIMARY_DEPLOY_PATH/user-service\" && echo ok"; then
           EFFECTIVE_DEPLOY_PATH="$PRIMARY_DEPLOY_PATH"
           echo "Using deploy path: $EFFECTIVE_DEPLOY_PATH"
         else
           echo "WARN: Cannot use primary deploy path: $PRIMARY_DEPLOY_PATH"
           echo "Trying fallback path: $FALLBACK_DEPLOY_PATH"
           if ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" \
-            "mkdir -p \"$FALLBACK_DEPLOY_PATH/match-service\" \"$FALLBACK_DEPLOY_PATH/user-service\""; then
+            "mkdir -p \"$FALLBACK_DEPLOY_PATH/match-service\" \"$FALLBACK_DEPLOY_PATH/user-service\" && echo ok"; then
             EFFECTIVE_DEPLOY_PATH="$FALLBACK_DEPLOY_PATH"
             echo "Using fallback deploy path: $EFFECTIVE_DEPLOY_PATH"
           else
@@ -126,29 +127,39 @@ deploy:
           fi
         fi
 
+        # Дополнительная верификация — убеждаемся, что каталоги действительно существуют
+        echo "Verifying remote directories..."
+        ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" \
+          "test -d \"$EFFECTIVE_DEPLOY_PATH/match-service\" && test -d \"$EFFECTIVE_DEPLOY_PATH/user-service\"" || {
+          echo "ERROR: Remote directories still missing after mkdir, aborting"
+          ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" "ls -la \"$EFFECTIVE_DEPLOY_PATH/\" || true"
+          exit 1
+        }
+        echo "Remote directories OK: $EFFECTIVE_DEPLOY_PATH/{match-service,user-service}"
+
         # ── Копирование JAR-файлов ───────────────────────────────────────────────
         echo "Copying JARs..."
-        scp $SSH_OPTS "$MATCH_JAR" \
+        scp $SCP_OPTS "$MATCH_JAR" \
           "$DEPLOY_USER@$DEPLOY_HOST:$EFFECTIVE_DEPLOY_PATH/match-service/app.jar" || {
           echo "ERROR: Failed to copy Match Service JAR"; exit 1
         }
-        scp $SSH_OPTS "$USER_JAR" \
+        scp $SCP_OPTS "$USER_JAR" \
           "$DEPLOY_USER@$DEPLOY_HOST:$EFFECTIVE_DEPLOY_PATH/user-service/app.jar" || {
           echo "ERROR: Failed to copy User Service JAR"; exit 1
         }
 
         # ── Копирование deploy-Dockerfile'ов ────────────────────────────────────
         echo "Copying Dockerfile.deploy files..."
-        scp $SSH_OPTS \
+        scp $SCP_OPTS \
           "$CI_PROJECT_DIR/Match Service/Dockerfile.deploy" \
           "$DEPLOY_USER@$DEPLOY_HOST:$EFFECTIVE_DEPLOY_PATH/match-service/Dockerfile.deploy"
-        scp $SSH_OPTS \
+        scp $SCP_OPTS \
           "$CI_PROJECT_DIR/User Service/Dockerfile.deploy" \
           "$DEPLOY_USER@$DEPLOY_HOST:$EFFECTIVE_DEPLOY_PATH/user-service/Dockerfile.deploy"
 
         # ── Копирование docker-compose файлов ───────────────────────────────────
         echo "Copying docker-compose files..."
-        scp $SSH_OPTS \
+        scp $SCP_OPTS \
           "$CI_PROJECT_DIR/docker-compose.yml" \
           "$CI_PROJECT_DIR/docker-compose.deploy.yml" \
           "$DEPLOY_USER@$DEPLOY_HOST:$EFFECTIVE_DEPLOY_PATH/"
