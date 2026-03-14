@@ -11,6 +11,6 @@ interface MatchRepository {
     fun findByStatus(status: MatchStatus): List<Match>
     fun findActiveMatches(playerId: String): List<Match>
     fun update(match: Match): Match
-    fun delete(match: Match)
+    fun delete(id: String)
     fun findMatchesStartedBetween(start: Instant, end: Instant): List<Match>
 }

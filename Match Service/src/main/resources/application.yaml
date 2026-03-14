@@ -48,3 +48,7 @@ logging:
   level:
     org.gobziii.matchservice: DEBUG
     org.springframework.web.socket: DEBUG
+
+springdoc:
+  api-docs:
+    path: /api-docs

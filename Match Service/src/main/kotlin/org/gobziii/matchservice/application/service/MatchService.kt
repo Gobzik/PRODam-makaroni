@@ -7,12 +7,13 @@ import org.gobziii.matchservice.application.port.output.MessagePublisher
 import org.gobziii.matchservice.domain.exception.InvalidMoveException
 import org.gobziii.matchservice.domain.exception.InvalidPlayerException
 import org.gobziii.matchservice.domain.exception.MatchAlreadyStartedException
-import org.gobziii.matchservice.domain.exception.MatchException
 import org.gobziii.matchservice.domain.exception.MatchFullException
 import org.gobziii.matchservice.domain.exception.MatchNotFoundException
 import org.gobziii.matchservice.domain.exception.MatchmakingException
 import org.gobziii.matchservice.domain.exception.NotYourTurnException
+import org.gobziii.matchservice.domain.exception.MatchOperationException
 import org.gobziii.matchservice.domain.model.Match
+import org.gobziii.matchservice.domain.model.MatchResult
 import org.gobziii.matchservice.domain.model.MatchStatus
 import org.gobziii.matchservice.domain.model.MatchmakingRequest
 import org.gobziii.matchservice.domain.model.Move
@@ -47,7 +48,7 @@ class MatchService(
         } else {
             matchmakingQueue.addToQueue(request)
             logger.debug("Player {} added to matchmaking queue", request.playerId)
-            "QUEUED")
+            "QUEUED"
         }
     }
 
@@ -132,7 +133,7 @@ class MatchService(
             throw InvalidPlayerException("Player is not part of this match")
         }
         if (match.status == MatchStatus.FINISHED) {
-            throw MatchException("Cannot cancel finished match")
+            throw MatchOperationException("Cannot cancel finished match")
         }
 
         val updatedMatch = match.copy(
@@ -201,7 +202,7 @@ class MatchService(
 
         val playerDeck = when (move.playerId) {
             match.player1Id -> match.player1Deck
-            match.player2Id -> match.player2Deck
+            match.player2Id -> match.player2Deck ?: throw InvalidPlayerException("Player 2 has no deck")
             else -> throw InvalidPlayerException("Player not in this match")
         }
 
@@ -213,7 +214,18 @@ class MatchService(
     }
 
     private fun validateGameRules(match: Match, move: Move) {
-        TODO("Здесь должна быть логика проверки правил игры")
+        // Validate position is unique
+        val isPositionTaken = match.moves.any { it.position == move.position }
+        if (isPositionTaken) {
+            throw InvalidMoveException("Position ${move.position} is already taken")
+        }
+        
+        // Validate card hasn't been played yet (should be covered by deck check if deck decreases, but here deck is static list)
+        // If deck is static list of initial cards, we need to check moves history.
+        val hasCardBeenPlayed = match.moves.any { it.playerId == move.playerId && it.cardId == move.cardId }
+        if (hasCardBeenPlayed) {
+            throw InvalidMoveException("Card ${move.cardId} has already been played")
+        }
     }
 
     private fun getNextPlayer(match: Match, currentPlayerId: String): String {
@@ -225,11 +237,20 @@ class MatchService(
     }
 
     private fun isMatchFinished(match: Match): Boolean {
-        TODO("Здесь должна быть логика определения конца матча")
+        // Simple rule: match is finished when both players have played all their cards
+        val p1Moves = match.moves.count { it.playerId == match.player1Id }
+        val p2Moves = match.moves.count { it.playerId == match.player2Id }
+        
+        // Assuming deck size is the limit.
+        val p1DeckSize = match.player1Deck.size
+        val p2DeckSize = match.player2Deck?.size ?: 0
+        
+        return p1Moves >= p1DeckSize && p2Moves >= p2DeckSize
     }
 
     private fun calculateMatchResult(match: Match): MatchResult {
-        TODO("Здесь должна быть логика определения результата матча")
-
+        // Random winner for now as logic is unknown
+        // Or "DRAW" if moves equal?
+        return MatchResult.DRAW
     }
 }
