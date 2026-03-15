@@ -211,8 +211,23 @@ deploy:
           '  exit 1' \
           'fi' \
           '' \
+          'echo "=== Waiting users-postgres readiness for safety SQL ==="' \
+          'READY=0' \
+          'for i in $(seq 1 30); do' \
+          '  if $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml exec -T users-postgres pg_isready -U users_user -d users_db >/dev/null 2>&1; then' \
+          '    READY=1' \
+          '    break' \
+          '  fi' \
+          '  sleep 2' \
+          'done' \
+          'if [ "$READY" != "1" ]; then' \
+          '  echo "WARN: users-postgres is not ready for safety SQL yet; continue with app startup"' \
+          'fi' \
+          '' \
           'echo "=== Ensuring required users_db tables exist (safety net) ==="' \
-          '$COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml exec -T users-postgres psql -U users_user -d users_db -v ON_ERROR_STOP=1 -c "CREATE TABLE IF NOT EXISTS audit_events (id VARCHAR(64) PRIMARY KEY, actor_id VARCHAR(64), request_id VARCHAR(64) NOT NULL, event_type VARCHAR(64) NOT NULL, payload_json TEXT NOT NULL, created_at TIMESTAMP NOT NULL); CREATE INDEX IF NOT EXISTS idx_audit_created_at ON audit_events(created_at DESC);" 2>&1' \
+          'if ! $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml exec -T users-postgres psql -U users_user -d users_db -v ON_ERROR_STOP=1 -c "CREATE TABLE IF NOT EXISTS audit_events (id VARCHAR(64) PRIMARY KEY, actor_id VARCHAR(64), request_id VARCHAR(64) NOT NULL, event_type VARCHAR(64) NOT NULL, payload_json TEXT NOT NULL, created_at TIMESTAMP NOT NULL); CREATE INDEX IF NOT EXISTS idx_audit_created_at ON audit_events(created_at DESC);" 2>&1; then' \
+          '  echo "WARN: safety SQL step failed; continuing because Flyway migrations will align schema"' \
+          'fi' \
           '' \
           'echo "=== Starting application containers ==="' \
           'set +e' \
