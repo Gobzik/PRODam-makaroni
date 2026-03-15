@@ -30,9 +30,7 @@ class CatalogServiceIntegrationTests {
             listOf(
                 CardEntity(
                     id = "CARD_001",
-                    code = "CARD_001",
                     name = "City Sprinter",
-                    description = "Seed card",
                     rarity = CardRarity.COMMON,
                     topPower = 5,
                     rightPower = 6,
@@ -41,9 +39,7 @@ class CatalogServiceIntegrationTests {
                 ),
                 CardEntity(
                     id = "CARD_002",
-                    code = "CARD_002",
                     name = "Vault Keeper",
-                    description = "Seed card",
                     rarity = CardRarity.COMMON,
                     topPower = 4,
                     rightPower = 3,
@@ -58,12 +54,11 @@ class CatalogServiceIntegrationTests {
     fun `can read seeded card`() {
         val card = catalogService.getCardById("CARD_001")
         assertEquals("CARD_001", card.id)
-        assertTrue(card.version >= 1)
+        assertEquals("City Sprinter", card.name)
     }
 
     @Test
-    fun `patch updates card and increments version`() {
-        val before = catalogService.getCardById("CARD_002")
+    fun `patch updates card fields`() {
         val updated = catalogService.patchCard(
             "CARD_002",
             PatchCardRequest(
@@ -75,20 +70,16 @@ class CatalogServiceIntegrationTests {
                 authorId = "qa-admin"
             )
         )
-
-        assertEquals(before.version + 1, updated.version)
         assertEquals(5, updated.topPower)
         assertEquals(7, updated.bottomPower)
     }
 
     @Test
-    fun `create adds new card with version one`() {
+    fun `create adds new card`() {
         val created = catalogService.createCard(
             CreateCardRequest(
                 id = "CARD_011",
-                code = "CARD_011",
                 name = "Arena Tactician",
-                description = "Control finisher with strong side values.",
                 rarity = CardRarity.RARE,
                 topPower = 7,
                 rightPower = 6,
@@ -96,52 +87,24 @@ class CatalogServiceIntegrationTests {
                 leftPower = 6
             )
         )
-
         assertEquals("CARD_011", created.id)
-        assertEquals("CARD_011", created.code)
-        assertEquals(1, created.version)
+        assertEquals("Arena Tactician", created.name)
         assertTrue(cardRepository.findById("CARD_011").isPresent)
     }
 
     @Test
     fun `create fails when id already exists`() {
-        val request = CreateCardRequest(
-            id = "CARD_001",
-            code = "CARD_011",
-            name = "Duplicate Id",
-            description = "Should fail",
-            rarity = CardRarity.COMMON,
-            topPower = 5,
-            rightPower = 5,
-            bottomPower = 4,
-            leftPower = 4
-        )
-
         val ex = assertThrows(IllegalArgumentException::class.java) {
-            catalogService.createCard(request)
-        }
-        assertTrue(ex.message!!.contains("already exists"))
-    }
-
-    @Test
-    fun `create fails when code already exists`() {
-        val request = CreateCardRequest(
-            id = "CARD_011",
-            code = "CARD_001",
-            name = "Duplicate Code",
-            description = "Should fail",
-            rarity = CardRarity.COMMON,
-            topPower = 5,
-            rightPower = 5,
-            bottomPower = 4,
-            leftPower = 4
-        )
-
-        val ex = assertThrows(IllegalArgumentException::class.java) {
-            catalogService.createCard(request)
+            catalogService.createCard(CreateCardRequest(
+                id = "CARD_001",
+                name = "Duplicate",
+                rarity = CardRarity.COMMON,
+                topPower = 5,
+                rightPower = 5,
+                bottomPower = 4,
+                leftPower = 4
+            ))
         }
         assertTrue(ex.message!!.contains("already exists"))
     }
 }
-
-

@@ -12,12 +12,7 @@ object CardSpecifications {
 
             rarity?.let { predicates += cb.equal(root.get<CardRarity>("rarity"), it) }
             if (!query.isNullOrBlank()) {
-                val normalized = "%${query.trim().lowercase()}%"
-                predicates += cb.or(
-                    cb.like(cb.lower(root.get("name")), normalized),
-                    cb.like(cb.lower(root.get("code")), normalized),
-                    cb.like(cb.lower(root.get("description")), normalized)
-                )
+                predicates += cb.like(cb.lower(root.get("name")), "%${query.trim().lowercase()}%")
             }
 
             cb.and(*predicates.toTypedArray())

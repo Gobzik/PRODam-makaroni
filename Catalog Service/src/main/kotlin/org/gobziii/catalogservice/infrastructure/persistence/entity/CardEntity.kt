@@ -16,12 +16,8 @@ import java.time.Instant
 class CardEntity(
     @Id
     val id: String,
-    @Column(nullable = false, unique = true)
-    var code: String,
     @Column(nullable = false)
     var name: String,
-    @Column(nullable = false, columnDefinition = "TEXT")
-    var description: String,
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     var rarity: CardRarity,
@@ -35,6 +31,7 @@ class CardEntity(
     var leftPower: Int,
     @Column(name = "artwork_url")
     var artworkUrl: String? = null,
+    // internal audit fields — not exposed in API
     @Column(nullable = false)
     var version: Long = 1,
     @Column(name = "created_at", nullable = false)
@@ -44,18 +41,12 @@ class CardEntity(
 ) {
     protected constructor() : this(
         id = "",
-        code = "",
         name = "",
-        description = "",
         rarity = CardRarity.COMMON,
         topPower = 1,
         rightPower = 1,
         bottomPower = 1,
-        leftPower = 1,
-        artworkUrl = null,
-        version = 1,
-        createdAt = Instant.EPOCH,
-        updatedAt = Instant.EPOCH
+        leftPower = 1
     )
 
     @PrePersist

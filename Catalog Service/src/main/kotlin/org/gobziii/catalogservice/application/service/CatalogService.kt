@@ -33,19 +33,13 @@ class CatalogService(
     @Transactional
     fun createCard(request: CreateCardRequest): CardResponse {
         val cardId = request.id.trim()
-        val cardCode = request.code.trim()
         if (cardRepository.existsById(cardId)) {
-            throw IllegalArgumentException("Card with id $cardId already exists")
-        }
-        if (cardRepository.findByCode(cardCode) != null) {
-            throw IllegalArgumentException("Card with code $cardCode already exists")
+            throw IllegalArgumentException("Card with id '$cardId' already exists")
         }
 
         val card = CardEntity(
             id = cardId,
-            code = cardCode,
             name = request.name.trim(),
-            description = request.description.trim(),
             rarity = request.rarity,
             topPower = request.topPower,
             rightPower = request.rightPower,
@@ -56,14 +50,11 @@ class CatalogService(
         validateCard(card)
 
         val saved = cardRepository.save(card)
-        val snapshot = objectMapper.writeValueAsString(saved.toResponse())
-        cardVersionRepository.save(
-            CardVersionEntity(
-                cardId = saved.id,
-                version = saved.version,
-                snapshot = snapshot
-            )
-        )
+        cardVersionRepository.save(CardVersionEntity(
+            cardId = saved.id,
+            version = saved.version,
+            snapshot = objectMapper.writeValueAsString(saved.toResponse())
+        ))
 
         val response = saved.toResponse()
         cacheService.evictByCardId(saved.id)
@@ -72,20 +63,14 @@ class CatalogService(
     }
 
     @Transactional
-    fun listCards(
-        rarity: CardRarity?,
-        query: String?,
-        limit: Int,
-        offset: Int
-    ): List<CardResponse> {
+    fun listCards(rarity: CardRarity?, query: String?, limit: Int, offset: Int): List<CardResponse> {
         val cacheKey = "r=${rarity ?: "*"};q=${query ?: "*"};l=$limit;o=$offset"
         cacheService.getCards(cacheKey)?.let { return it }
 
         val page = offset / limit
-        val spec = CardSpecifications.byFilters(rarity, query)
         val cards = cardRepository.findAll(
-            spec,
-            PageRequest.of(page, limit, Sort.by(Sort.Direction.ASC, "code"))
+            CardSpecifications.byFilters(rarity, query),
+            PageRequest.of(page, limit, Sort.by(Sort.Direction.ASC, "id"))
         ).content.map { it.toResponse() }
 
         cacheService.putCards(cacheKey, cards)
@@ -95,11 +80,9 @@ class CatalogService(
     @Transactional
     fun getCardById(cardId: String): CardResponse {
         cacheService.getCard(cardId)?.let { return it }
-
         val card = cardRepository.findById(cardId)
-            .orElseThrow { NotFoundException("Card $cardId not found") }
+            .orElseThrow { NotFoundException("Card '$cardId' not found") }
             .toResponse()
-
         cacheService.putCard(card)
         return card
     }
@@ -107,33 +90,32 @@ class CatalogService(
     @Transactional
     fun patchCard(cardId: String, request: PatchCardRequest): CardResponse {
         val card = cardRepository.findForUpdateById(cardId)
-            ?: throw NotFoundException("Card $cardId not found")
+            ?: throw NotFoundException("Card '$cardId' not found")
 
-        applyPatch(card, request)
+        request.name?.let { card.name = it }
+        request.rarity?.let { card.rarity = it }
+        request.topPower?.let { card.topPower = it }
+        request.rightPower?.let { card.rightPower = it }
+        request.bottomPower?.let { card.bottomPower = it }
+        request.leftPower?.let { card.leftPower = it }
+        request.artworkUrl?.let { card.artworkUrl = it }
+
         validateCard(card)
         card.version += 1
-
         val saved = cardRepository.save(card)
 
-        val patchPayload = objectMapper.writeValueAsString(request)
-        balancePatchRepository.save(
-            BalancePatchEntity(
-                cardId = saved.id,
-                authorId = request.authorId,
-                reason = request.reason,
-                patchPayload = patchPayload,
-                appliedVersion = saved.version
-            )
-        )
-
-        val snapshot = objectMapper.writeValueAsString(saved.toResponse())
-        cardVersionRepository.save(
-            CardVersionEntity(
-                cardId = saved.id,
-                version = saved.version,
-                snapshot = snapshot
-            )
-        )
+        balancePatchRepository.save(BalancePatchEntity(
+            cardId = saved.id,
+            authorId = request.authorId,
+            reason = request.reason,
+            patchPayload = objectMapper.writeValueAsString(request),
+            appliedVersion = saved.version
+        ))
+        cardVersionRepository.save(CardVersionEntity(
+            cardId = saved.id,
+            version = saved.version,
+            snapshot = objectMapper.writeValueAsString(saved.toResponse())
+        ))
 
         val response = saved.toResponse()
         cacheService.evictByCardId(saved.id)
@@ -141,36 +123,19 @@ class CatalogService(
         return response
     }
 
-    private fun applyPatch(card: CardEntity, request: PatchCardRequest) {
-        request.name?.let { card.name = it }
-        request.description?.let { card.description = it }
-        request.rarity?.let { card.rarity = it }
-        request.topPower?.let { card.topPower = it }
-        request.rightPower?.let { card.rightPower = it }
-        request.bottomPower?.let { card.bottomPower = it }
-        request.leftPower?.let { card.leftPower = it }
-        request.artworkUrl?.let { card.artworkUrl = it }
-    }
-
     private fun validateCard(card: CardEntity) {
         balanceRules.validateSides(card.topPower, card.rightPower, card.bottomPower, card.leftPower)
         rarityRules.validate(card.rarity, card.topPower, card.rightPower, card.bottomPower, card.leftPower)
     }
 
-    private fun CardEntity.toResponse(): CardResponse {
-        return CardResponse(
-            id = id,
-            code = code,
-            name = name,
-            description = description,
-            rarity = rarity,
-            topPower = topPower,
-            rightPower = rightPower,
-            bottomPower = bottomPower,
-            leftPower = leftPower,
-            artworkUrl = artworkUrl,
-            version = version,
-            updatedAt = updatedAt
-        )
-    }
+    private fun CardEntity.toResponse() = CardResponse(
+        id = id,
+        name = name,
+        rarity = rarity,
+        topPower = topPower,
+        rightPower = rightPower,
+        bottomPower = bottomPower,
+        leftPower = leftPower,
+        artworkUrl = artworkUrl
+    )
 }
