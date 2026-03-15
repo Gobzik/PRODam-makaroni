@@ -47,6 +47,7 @@ management:
 # Настройки сервера
 server:
   port: ${SERVER_PORT:8080}
+  forward-headers-strategy: framework
   error:
     include-message: always
     include-binding-errors: always

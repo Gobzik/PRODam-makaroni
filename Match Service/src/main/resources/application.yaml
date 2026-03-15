@@ -43,6 +43,7 @@ kafka:
 
 server:
   port: 8081
+  forward-headers-strategy: framework
 
 logging:
   level:
