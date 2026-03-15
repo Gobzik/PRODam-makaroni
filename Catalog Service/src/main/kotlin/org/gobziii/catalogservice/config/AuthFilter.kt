@@ -10,12 +10,18 @@ import org.springframework.web.filter.OncePerRequestFilter
 class AuthFilter(private val jwtService: JwtService) : OncePerRequestFilter() {
 
     override fun shouldNotFilter(request: HttpServletRequest): Boolean {
-        val path = request.requestURI
-        return !path.startsWith("/api/v1/admin") ||
+        val path = request.servletPath
+        val method = request.method
+
+        val isPublicCardsList = method == "GET" && path == "/api/v1/cards"
+        val isDocumentationEndpoint =
             path.startsWith("/actuator") ||
-            path.startsWith("/v3/api-docs") ||
-            path.startsWith("/swagger-ui") ||
-            path.startsWith("/swagger-resources")
+                path.startsWith("/v3/api-docs") ||
+                path.startsWith("/swagger-ui") ||
+                path.startsWith("/swagger-resources")
+        val isCorsPreflight = method == "OPTIONS"
+
+        return isPublicCardsList || isDocumentationEndpoint || isCorsPreflight
     }
 
     override fun doFilterInternal(

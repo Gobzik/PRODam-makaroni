@@ -41,9 +41,9 @@ import org.springframework.web.bind.annotation.RestController
 
         **Публичные методы** (без авторизации):
         - `GET /cards` — список всех карт с фильтрацией
-        - `GET /cards/{id}` — одна карта по ID
 
-        **Admin-методы** (требуют Bearer JWT):
+        **Остальные методы** (требуют Bearer JWT):
+        - `GET /cards/{id}` — одна карта по ID
         - `POST /admin/cards` — добавить новую карту
         - `PATCH /admin/cards/{id}` — изменить параметры карты (балансный патч)
     """
@@ -135,11 +135,14 @@ class CatalogController(
     @GetMapping("/cards/{cardId}")
     @Operation(
         summary = "Карта по ID",
-        description = "Возвращает одну карту по её уникальному идентификатору."
+        description = "Возвращает одну карту по её уникальному идентификатору. Требует Bearer JWT.",
+        security = [SecurityRequirement(name = "bearerAuth")]
     )
     @ApiResponses(
         ApiResponse(responseCode = "200", description = "Карта найдена",
             content = [Content(schema = Schema(implementation = CardResponse::class))]),
+        ApiResponse(responseCode = "401", description = "Отсутствует или невалиден JWT",
+            content = [Content(schema = Schema(implementation = ErrorResponse::class))]),
         ApiResponse(responseCode = "404", description = "Карта с таким ID не существует",
             content = [Content(schema = Schema(implementation = ErrorResponse::class))])
     )

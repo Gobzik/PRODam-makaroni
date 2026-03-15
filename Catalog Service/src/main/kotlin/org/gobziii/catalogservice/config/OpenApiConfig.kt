@@ -18,8 +18,8 @@ import org.springframework.context.annotation.Configuration
 
             Карта описывается полями: `id`, `name`, `rarity`, четыре стороны силы и `artworkUrl`.
 
-            Публичные методы доступны без авторизации.
-            Admin-методы требуют Bearer JWT (access token пользователя).
+            Без авторизации доступен только `GET /api/v1/cards`.
+            Остальные методы требуют Bearer JWT (access token пользователя).
         """,
         contact = Contact(name = "Backend Team")
     )
