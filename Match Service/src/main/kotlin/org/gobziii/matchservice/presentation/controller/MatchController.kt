@@ -5,6 +5,7 @@ import io.swagger.v3.oas.annotations.media.Content
 import io.swagger.v3.oas.annotations.media.Schema
 import io.swagger.v3.oas.annotations.responses.ApiResponse
 import io.swagger.v3.oas.annotations.responses.ApiResponses
+import io.swagger.v3.oas.annotations.security.SecurityRequirement
 import io.swagger.v3.oas.annotations.tags.Tag
 import org.gobziii.matchservice.application.service.MatchCatalogCardService
 import org.gobziii.matchservice.application.service.MatchResultPersistenceService
@@ -23,6 +24,7 @@ import java.time.Instant
 @RestController
 @RequestMapping("/api/v1/matches")
 @Tag(name = "Match", description = "Поиск матча, ходы, состояние и фиксация результата")
+@SecurityRequirement(name = "bearerAuth")
 class MatchController(
     private val matchUseCase: MatchUseCase,
     private val catalogCardService: MatchCatalogCardService,
