@@ -16,6 +16,8 @@ services:
       SPRING_DATA_REDIS_PORT: 6379
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       MATCH_CATALOG_BASE_URL: http://catalog-service:8083
+      MATCH_USER_BASE_URL: http://user-service:8082
+      USERS_AUTH_JWT_SECRET: replace-this-with-at-least-32-characters-secret
     depends_on:
       postgres:
         condition: service_healthy

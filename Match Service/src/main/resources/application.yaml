@@ -58,11 +58,11 @@ match:
   catalog:
     base-url: http://localhost:8083
   user:
-    base-url: http://localhost:8081
+    base-url: http://localhost:8082
   bot:
     base-url: http://localhost:8000
 
 users:
   auth:
-    jwt-secret: ${JWT_SECRET:replace-me-with-at-least-32-bytes-secret}
+    jwt-secret: ${USERS_AUTH_JWT_SECRET:replace-this-with-at-least-32-characters-secret}
 
