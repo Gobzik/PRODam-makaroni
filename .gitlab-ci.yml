@@ -152,15 +152,15 @@ deploy:
         # ── Копирование JAR-файлов ───────────────────────────────────────────────
         echo "Copying JARs..."
         scp $SCP_OPTS "$MATCH_JAR" \
-          "$DEPLOY_USER@$DEPLOY_HOST:$EFFECTIVE_DEPLOY_PATH/Match Service/app.jar" || {
+          "$DEPLOY_USER@$DEPLOY_HOST:\"$EFFECTIVE_DEPLOY_PATH/Match Service/app.jar\"" || {
           echo "ERROR: Failed to copy Match Service JAR"; exit 1
         }
         scp $SCP_OPTS "$USER_JAR" \
-          "$DEPLOY_USER@$DEPLOY_HOST:$EFFECTIVE_DEPLOY_PATH/User Service/app.jar" || {
+          "$DEPLOY_USER@$DEPLOY_HOST:\"$EFFECTIVE_DEPLOY_PATH/User Service/app.jar\"" || {
           echo "ERROR: Failed to copy User Service JAR"; exit 1
         }
         scp $SCP_OPTS "$CATALOG_JAR" \
-          "$DEPLOY_USER@$DEPLOY_HOST:$EFFECTIVE_DEPLOY_PATH/Catalog Service/app.jar" || {
+          "$DEPLOY_USER@$DEPLOY_HOST:\"$EFFECTIVE_DEPLOY_PATH/Catalog Service/app.jar\"" || {
           echo "ERROR: Failed to copy Catalog Service JAR"; exit 1
         }
 
@@ -175,13 +175,13 @@ deploy:
         echo "Copying Dockerfile.deploy files..."
         scp $SCP_OPTS \
           "$CI_PROJECT_DIR/Match Service/Dockerfile.deploy" \
-          "$DEPLOY_USER@$DEPLOY_HOST:$EFFECTIVE_DEPLOY_PATH/Match Service/Dockerfile.deploy"
+          "$DEPLOY_USER@$DEPLOY_HOST:\"$EFFECTIVE_DEPLOY_PATH/Match Service/Dockerfile.deploy\""
         scp $SCP_OPTS \
           "$CI_PROJECT_DIR/User Service/Dockerfile.deploy" \
-          "$DEPLOY_USER@$DEPLOY_HOST:$EFFECTIVE_DEPLOY_PATH/User Service/Dockerfile.deploy"
+          "$DEPLOY_USER@$DEPLOY_HOST:\"$EFFECTIVE_DEPLOY_PATH/User Service/Dockerfile.deploy\""
         scp $SCP_OPTS \
           "$CI_PROJECT_DIR/Catalog Service/Dockerfile.deploy" \
-          "$DEPLOY_USER@$DEPLOY_HOST:$EFFECTIVE_DEPLOY_PATH/Catalog Service/Dockerfile.deploy"
+          "$DEPLOY_USER@$DEPLOY_HOST:\"$EFFECTIVE_DEPLOY_PATH/Catalog Service/Dockerfile.deploy\""
 
         # ── Копирование docker-compose файлов ───────────────────────────────────
         echo "Copying docker-compose files..."
