@@ -36,8 +36,8 @@ management:
         include: health,info,metrics
 
 catalog:
-  admin:
-    internal-token: catalog-internal-token
+  jwt:
+    secret: "replace-this-with-at-least-32-characters-secret"
   cache:
     enabled: true
     ttl-seconds: 180

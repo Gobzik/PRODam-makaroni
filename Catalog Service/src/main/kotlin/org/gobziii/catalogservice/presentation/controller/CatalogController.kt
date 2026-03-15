@@ -13,13 +13,11 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses
 import io.swagger.v3.oas.annotations.security.SecurityRequirement
 import io.swagger.v3.oas.annotations.tags.Tag
 import org.gobziii.catalogservice.application.service.CatalogService
-import org.gobziii.catalogservice.config.CatalogProperties
 import org.gobziii.catalogservice.domain.model.CardRarity
 import org.gobziii.catalogservice.presentation.dto.CardResponse
 import org.gobziii.catalogservice.presentation.dto.CreateCardRequest
 import org.gobziii.catalogservice.presentation.dto.ErrorResponse
 import org.gobziii.catalogservice.presentation.dto.PatchCardRequest
-import org.gobziii.catalogservice.presentation.exception.ForbiddenException
 import org.springframework.http.HttpStatus
 import org.springframework.validation.annotation.Validated
 import org.springframework.web.bind.annotation.GetMapping
@@ -27,7 +25,7 @@ import org.springframework.web.bind.annotation.PatchMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
-import org.springframework.web.bind.annotation.RequestHeader
+import org.springframework.web.bind.annotation.RequestAttribute
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.ResponseStatus
@@ -45,14 +43,13 @@ import org.springframework.web.bind.annotation.RestController
         - `GET /cards` — список всех карт с фильтрацией
         - `GET /cards/{id}` — одна карта по ID
 
-        **Admin-методы** (требуют заголовок `X-Internal-Token`):
+        **Admin-методы** (требуют Bearer JWT):
         - `POST /admin/cards` — добавить новую карту
         - `PATCH /admin/cards/{id}` — изменить параметры карты (балансный патч)
     """
 )
 class CatalogController(
-    private val catalogService: CatalogService,
-    private val catalogProperties: CatalogProperties
+    private val catalogService: CatalogService
 ) {
 
     // ─── Admin ────────────────────────────────────────────────────────────────
@@ -61,25 +58,21 @@ class CatalogController(
     @ResponseStatus(HttpStatus.CREATED)
     @Operation(
         summary = "Создать карту",
-        description = "Добавляет новую карту в каталог. Требует внутренний токен в заголовке `X-Internal-Token`.",
-        security = [SecurityRequirement(name = "internalToken")]
+        description = "Добавляет новую карту в каталог. Требует Bearer JWT.",
+        security = [SecurityRequirement(name = "bearerAuth")]
     )
     @ApiResponses(
         ApiResponse(responseCode = "201", description = "Карта успешно создана",
             content = [Content(schema = Schema(implementation = CardResponse::class))]),
         ApiResponse(responseCode = "400", description = "Ошибка валидации полей (например: topPower > 10)",
             content = [Content(schema = Schema(implementation = ErrorResponse::class))]),
-        ApiResponse(responseCode = "403", description = "Неверный X-Internal-Token",
+        ApiResponse(responseCode = "401", description = "Отсутствует или невалиден JWT",
             content = [Content(schema = Schema(implementation = ErrorResponse::class))])
     )
     fun createCard(
-        @Parameter(description = "Внутренний токен доступа", required = true, example = "catalog-internal-token")
-        @RequestHeader("X-Internal-Token") token: String,
+        @Parameter(hidden = true) @RequestAttribute("userId") userId: String,
         @Valid @RequestBody request: CreateCardRequest
-    ): CardResponse {
-        if (token != catalogProperties.admin.internalToken) throw ForbiddenException("Invalid internal token")
-        return catalogService.createCard(request)
-    }
+    ): CardResponse = catalogService.createCard(request)
 
     @PatchMapping("/admin/cards/{cardId}")
     @Operation(
@@ -88,16 +81,16 @@ class CatalogController(
             Изменяет параметры карты. Передавайте **только те поля**, которые нужно обновить — остальные останутся прежними.
 
             Каждый патч фиксируется в истории версий и логе аудита.
-            Требует заголовок `X-Internal-Token`.
+            Требует Bearer JWT.
         """,
-        security = [SecurityRequirement(name = "internalToken")]
+        security = [SecurityRequirement(name = "bearerAuth")]
     )
     @ApiResponses(
         ApiResponse(responseCode = "200", description = "Карта обновлена",
             content = [Content(schema = Schema(implementation = CardResponse::class))]),
         ApiResponse(responseCode = "400", description = "Нарушены правила баланса или валидации",
             content = [Content(schema = Schema(implementation = ErrorResponse::class))]),
-        ApiResponse(responseCode = "403", description = "Неверный X-Internal-Token",
+        ApiResponse(responseCode = "401", description = "Отсутствует или невалиден JWT",
             content = [Content(schema = Schema(implementation = ErrorResponse::class))]),
         ApiResponse(responseCode = "404", description = "Карта не найдена",
             content = [Content(schema = Schema(implementation = ErrorResponse::class))])
@@ -105,13 +98,9 @@ class CatalogController(
     fun patchCard(
         @Parameter(description = "ID карты", required = true, example = "CARD_001")
         @PathVariable cardId: String,
-        @Parameter(description = "Внутренний токен доступа", required = true, example = "catalog-internal-token")
-        @RequestHeader("X-Internal-Token") token: String,
+        @Parameter(hidden = true) @RequestAttribute("userId") userId: String,
         @Valid @RequestBody request: PatchCardRequest
-    ): CardResponse {
-        if (token != catalogProperties.admin.internalToken) throw ForbiddenException("Invalid internal token")
-        return catalogService.patchCard(cardId, request)
-    }
+    ): CardResponse = catalogService.patchCard(cardId, request)
 
     // ─── Public ───────────────────────────────────────────────────────────────
 

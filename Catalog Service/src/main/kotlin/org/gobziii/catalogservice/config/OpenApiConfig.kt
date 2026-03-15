@@ -17,10 +17,10 @@ import org.springframework.context.annotation.Configuration
         description = """
             Справочник карт игры **Triple Triad**.
 
-            Карта описывается 8 полями: `id`, `name`, `rarity`, четыре стороны силы и `artworkUrl`.
+            Карта описывается полями: `id`, `name`, `rarity`, четыре стороны силы и `artworkUrl`.
 
             Публичные методы доступны без авторизации.
-            Admin-методы требуют заголовок `X-Internal-Token`.
+            Admin-методы требуют Bearer JWT (access token пользователя).
         """,
         contact = Contact(name = "Backend Team")
     ),
@@ -29,11 +29,11 @@ import org.springframework.context.annotation.Configuration
     ]
 )
 @SecurityScheme(
-    name = "internalToken",
-    type = SecuritySchemeType.APIKEY,
+    name = "bearerAuth",
+    type = SecuritySchemeType.HTTP,
+    scheme = "bearer",
+    bearerFormat = "JWT",
     `in` = SecuritySchemeIn.HEADER,
-    paramName = "X-Internal-Token",
-    description = "Внутренний токен для admin-методов (POST /admin/cards, PATCH /admin/cards/{id})"
+    description = "Передайте access token в формате: Bearer <jwt>"
 )
 class OpenApiConfig
-

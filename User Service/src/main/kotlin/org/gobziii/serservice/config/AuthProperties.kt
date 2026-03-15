@@ -7,7 +7,5 @@ data class AuthProperties(
     val jwtSecret: String,
     val accessTtlSeconds: Long = 900,
     val refreshTtlSeconds: Long = 604800,
-    val passwordMinLength: Int = 8,
-    val internalAuditToken: String = "change-me"
+    val passwordMinLength: Int = 8
 )
-

@@ -1,6 +1,7 @@
 package org.gobziii.catalogservice.presentation.exception
 
 import org.gobziii.catalogservice.presentation.dto.ErrorResponse
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.MethodArgumentNotValidException
@@ -31,6 +32,13 @@ class GlobalExceptionHandler {
     fun handleMethodValidation(ex: MethodArgumentNotValidException): ResponseEntity<ErrorResponse> {
         val message = ex.bindingResult.fieldErrors.firstOrNull()?.defaultMessage ?: "Validation failed"
         return ResponseEntity.badRequest().body(ErrorResponse("VALIDATION_ERROR", message))
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException::class)
+    fun handleDataIntegrity(ex: DataIntegrityViolationException): ResponseEntity<ErrorResponse> {
+        val message = ex.mostSpecificCause.message ?: "Database constraint violation"
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+            .body(ErrorResponse("DATA_INTEGRITY_ERROR", message))
     }
 
     @ExceptionHandler(Exception::class)
