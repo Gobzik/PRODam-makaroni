@@ -74,8 +74,28 @@ data class UserCardCatalogResponse(
 
 @Schema(description = "Прогресс пользователя")
 data class ProgressResponse(
+    @field:Schema(description = "Стабильный numeric ID игрока", example = "78012001")
+    val id: Long,
+    @field:Schema(description = "Имя игрока", example = "Makar")
+    val username: String,
+    @field:Schema(description = "URL аватара", nullable = true, example = "https://cdn.example.com/avatar/7dc8.png")
+    val avatarUrl: String?,
+    @field:Schema(description = "Название ранга", example = "Gold")
+    val rankTitle: String,
     @field:Schema(description = "MMR/рейтинг", example = "1210")
     val rating: Int,
+    @field:Schema(description = "Победы", example = "17")
+    val wins: Int,
+    @field:Schema(description = "Поражения", example = "9")
+    val losses: Int,
+    @field:Schema(description = "Win rate в процентах", example = "65.38")
+    val winRate: Float,
+    @field:Schema(description = "Общее число карт в коллекции", example = "24")
+    val totalCards: Int,
+    @field:Schema(description = "Игровая валюта", example = "420")
+    val coins: Int,
+    @field:Schema(description = "Всего сыграно матчей", example = "26")
+    val matchesPlayed: Int,
     @field:Schema(description = "Уровень", example = "8")
     val level: Int,
     @field:Schema(description = "Опыт текущего уровня", example = "420")

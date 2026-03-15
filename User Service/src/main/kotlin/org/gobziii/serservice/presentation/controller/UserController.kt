@@ -16,13 +16,7 @@ import org.gobziii.serservice.presentation.dto.ErrorResponse
 import org.gobziii.serservice.presentation.dto.AddFriendRequest
 import org.gobziii.serservice.presentation.dto.FriendResponse
 import org.gobziii.serservice.presentation.dto.PlayerCardResponse
-import org.gobziii.serservice.presentation.dto.PlayerDeckResponse
-import org.gobziii.serservice.presentation.dto.PlayerProfileResponse
-import org.gobziii.serservice.presentation.dto.PlayerProgressDetailedResponse
-import org.gobziii.serservice.presentation.dto.ProfileResponse
 import org.gobziii.serservice.presentation.dto.ProgressResponse
-import org.gobziii.serservice.presentation.dto.UpdateProfileRequest
-import org.gobziii.serservice.presentation.dto.UpsertPlayerDeckRequest
 import org.gobziii.serservice.presentation.dto.UpsertDeckRequest
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.*
@@ -34,53 +28,6 @@ import java.util.UUID
 class UserController(
     private val userService: UserService
 ) {
-
-    @GetMapping("/profile/me")
-    @Operation(
-        tags = ["Profile"],
-        summary = "Получить профиль текущего пользователя",
-        description = "Возвращает профиль пользователя из access token. userId берется из Bearer JWT."
-    )
-    @ApiResponses(
-        value = [
-            ApiResponse(responseCode = "200", description = "Профиль получен", content = [Content(schema = Schema(implementation = ProfileResponse::class))]),
-            ApiResponse(responseCode = "401", description = "Отсутствует/невалиден access token", content = [Content(schema = Schema(implementation = ErrorResponse::class))])
-        ]
-    )
-    fun getProfile(@Parameter(hidden = true) @RequestAttribute("userId") userId: String): ResponseEntity<ProfileResponse> {
-        return ResponseEntity.ok(userService.getProfile(userId))
-    }
-
-    @PatchMapping("/profile/me")
-    @Operation(
-        tags = ["Profile"],
-        summary = "Обновить профиль",
-        description = "Частичное обновление displayName и/или avatarUrl. Поля можно передавать выборочно."
-    )
-    @ApiResponses(
-        value = [
-            ApiResponse(responseCode = "200", description = "Профиль обновлен", content = [Content(schema = Schema(implementation = ProfileResponse::class))]),
-            ApiResponse(responseCode = "400", description = "Ошибка валидации полей", content = [Content(schema = Schema(implementation = ErrorResponse::class))]),
-            ApiResponse(responseCode = "401", description = "Проблема с access token", content = [Content(schema = Schema(implementation = ErrorResponse::class))])
-        ]
-    )
-    fun updateProfile(
-        @Parameter(hidden = true) @RequestAttribute("userId") userId: String,
-        @Parameter(description = "Корреляционный ID запроса", example = "9cdf8930-02b1-4d36-a1c1-8cb68f1059dd")
-        @RequestHeader(name = "X-Request-Id", required = false) requestIdHeader: String?,
-        @io.swagger.v3.oas.annotations.parameters.RequestBody(
-            required = true,
-            description = "Поля профиля для обновления",
-            content = [Content(
-                schema = Schema(implementation = UpdateProfileRequest::class),
-                examples = [ExampleObject(value = "{\"displayName\":\"MakarPro\",\"avatarUrl\":\"https://cdn.example.com/avatar/new.png\"}")]
-            )]
-        )
-        @Valid @RequestBody request: UpdateProfileRequest
-    ): ResponseEntity<ProfileResponse> {
-        val requestId = requestIdHeader ?: UUID.randomUUID().toString()
-        return ResponseEntity.ok(userService.updateProfile(userId, requestId, request))
-    }
 
     @GetMapping("/cards")
     @Operation(
@@ -238,24 +185,6 @@ class UserController(
         return ResponseEntity.noContent().build()
     }
 
-    @GetMapping("/players/{playerId}")
-    @Operation(tags = ["Players"], summary = "Получить профиль игрока", description = "Mobile endpoint профиля игрока")
-    @ApiResponses(
-        value = [
-            ApiResponse(responseCode = "200", description = "Профиль игрока", content = [Content(schema = Schema(implementation = PlayerProfileResponse::class))]),
-            ApiResponse(responseCode = "401", description = "Проблема с access token", content = [Content(schema = Schema(implementation = ErrorResponse::class))]),
-            ApiResponse(responseCode = "403", description = "Нет доступа к чужому профилю", content = [Content(schema = Schema(implementation = ErrorResponse::class))]),
-            ApiResponse(responseCode = "404", description = "Игрок не найден", content = [Content(schema = Schema(implementation = ErrorResponse::class))])
-        ]
-    )
-    fun getPlayerProfile(
-        @PathVariable playerId: String,
-        @Parameter(hidden = true) @RequestAttribute("userId") userId: String
-    ): ResponseEntity<PlayerProfileResponse> {
-        requireSelfAccess(playerId, userId)
-        return ResponseEntity.ok(userService.getPlayerProfile(playerId))
-    }
-
     @GetMapping("/players/{playerId}/cards")
     @Operation(tags = ["Cards"], summary = "Получить коллекцию игрока", description = "Возвращает расширенные данные карт для mobile")
     @ApiResponses(
@@ -271,67 +200,6 @@ class UserController(
     ): ResponseEntity<List<PlayerCardResponse>> {
         requireSelfAccess(playerId, userId)
         return ResponseEntity.ok(userService.getPlayerCards(playerId))
-    }
-
-    @GetMapping("/players/{playerId}/decks")
-    @Operation(tags = ["Decks"], summary = "Получить колоды игрока", description = "Возвращает колоды игрока в mobile-формате")
-    fun getPlayerDecks(
-        @PathVariable playerId: String,
-        @Parameter(hidden = true) @RequestAttribute("userId") userId: String
-    ): ResponseEntity<List<PlayerDeckResponse>> {
-        requireSelfAccess(playerId, userId)
-        return ResponseEntity.ok(userService.getPlayerDecks(playerId))
-    }
-
-    @PostMapping("/players/{playerId}/decks")
-    @Operation(tags = ["Decks"], summary = "Создать колоду игрока", description = "Mobile endpoint создания колоды. В cardIds можно передавать от 0 до 5 карт.")
-    fun createPlayerDeck(
-        @PathVariable playerId: String,
-        @Parameter(hidden = true) @RequestAttribute("userId") userId: String,
-        @RequestHeader(name = "X-Request-Id", required = false) requestIdHeader: String?,
-        @Valid @RequestBody request: UpsertPlayerDeckRequest
-    ): ResponseEntity<PlayerDeckResponse> {
-        requireSelfAccess(playerId, userId)
-        val requestId = requestIdHeader ?: UUID.randomUUID().toString()
-        return ResponseEntity.ok(userService.createPlayerDeck(playerId, requestId, request))
-    }
-
-    @PutMapping("/players/{playerId}/decks/{deckId}")
-    @Operation(tags = ["Decks"], summary = "Обновить колоду игрока", description = "Mobile endpoint обновления колоды по numeric deckId. В cardIds можно передавать от 0 до 5 карт.")
-    fun updatePlayerDeck(
-        @PathVariable playerId: String,
-        @PathVariable deckId: Long,
-        @Parameter(hidden = true) @RequestAttribute("userId") userId: String,
-        @RequestHeader(name = "X-Request-Id", required = false) requestIdHeader: String?,
-        @Valid @RequestBody request: UpsertPlayerDeckRequest
-    ): ResponseEntity<PlayerDeckResponse> {
-        requireSelfAccess(playerId, userId)
-        val requestId = requestIdHeader ?: UUID.randomUUID().toString()
-        return ResponseEntity.ok(userService.updatePlayerDeck(playerId, deckId, requestId, request))
-    }
-
-    @DeleteMapping("/players/{playerId}/decks/{deckId}")
-    @Operation(tags = ["Decks"], summary = "Удалить колоду игрока", description = "Mobile endpoint удаления колоды по numeric deckId")
-    fun deletePlayerDeck(
-        @PathVariable playerId: String,
-        @PathVariable deckId: Long,
-        @Parameter(hidden = true) @RequestAttribute("userId") userId: String,
-        @RequestHeader(name = "X-Request-Id", required = false) requestIdHeader: String?
-    ): ResponseEntity<Void> {
-        requireSelfAccess(playerId, userId)
-        val requestId = requestIdHeader ?: UUID.randomUUID().toString()
-        userService.deletePlayerDeck(playerId, deckId, requestId)
-        return ResponseEntity.noContent().build()
-    }
-
-    @GetMapping("/players/{playerId}/progress")
-    @Operation(tags = ["Progress"], summary = "Получить прогресс игрока", description = "Mobile endpoint прогресса и достижений")
-    fun getPlayerProgress(
-        @PathVariable playerId: String,
-        @Parameter(hidden = true) @RequestAttribute("userId") userId: String
-    ): ResponseEntity<PlayerProgressDetailedResponse> {
-        requireSelfAccess(playerId, userId)
-        return ResponseEntity.ok(userService.getPlayerProgress(playerId))
     }
 
     @GetMapping("/players/{playerId}/friends")

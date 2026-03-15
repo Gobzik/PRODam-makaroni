@@ -90,8 +90,26 @@ class UserService(
     }
 
     fun getProgress(userId: String): ProgressResponse {
+        val user = userRepository.findById(userId).orElseThrow { NotFoundException("User not found") }
         val progress = progressRepository.findById(userId).orElseThrow { NotFoundException("Progress not found") }
-        return ProgressResponse(progress.rating, progress.level, progress.experience, progress.updatedAt)
+        val cards = cardsRepository.findByUserId(userId)
+
+        return ProgressResponse(
+            id = stableNumericId(user.id),
+            username = user.displayName,
+            avatarUrl = user.avatarUrl,
+            rankTitle = rankTitle(progress.rating),
+            rating = progress.rating,
+            wins = progress.wins,
+            losses = progress.losses,
+            winRate = calculateWinRate(progress.wins, progress.losses),
+            totalCards = cards.sumOf { it.quantity },
+            coins = progress.coins,
+            matchesPlayed = progress.matchesPlayed,
+            level = progress.level,
+            experience = progress.experience,
+            updatedAt = progress.updatedAt
+        )
     }
 
     fun getDecks(userId: String): List<DeckResponse> {
