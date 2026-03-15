@@ -1,0 +1,48 @@
+spring:
+  application:
+    name: catalog-service
+
+  datasource:
+    url: jdbc:postgresql://localhost:5435/catalog_db
+    username: catalog_user
+    password: catalog_pass
+    driver-class-name: org.postgresql.Driver
+
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        format_sql: true
+    show-sql: false
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+  data:
+    redis:
+      host: localhost
+      port: 6382
+      timeout: 2s
+
+server:
+  port: 8083
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+
+catalog:
+  admin:
+    internal-token: catalog-internal-token
+  cache:
+    enabled: true
+    ttl-seconds: 180
+    key-prefix: "catalog:cards:"
+
+logging:
+  level:
+    org.gobziii.catalogservice: DEBUG
