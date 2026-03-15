@@ -21,6 +21,8 @@ class RedisMatchmakingQueue(
     }
 
     override fun addToQueue(request: MatchmakingRequest) {
+        // Ensure one queue record per player to avoid stale self-matches.
+        removeFromQueue(request.playerId)
         val requestJson = objectMapper.writeValueAsString(request)
 
         // Добавляем в sorted set по MMR для быстрого поиска
@@ -59,7 +61,7 @@ class RedisMatchmakingQueue(
         for (candidateJson in candidateds) {
             val candidate = objectMapper
                 .readValue(candidateJson, MatchmakingRequest::class.java)
-            if (candidate.playerId == request.playerId) {
+            if (candidate.playerId != request.playerId) {
                 return candidate
             }
         }

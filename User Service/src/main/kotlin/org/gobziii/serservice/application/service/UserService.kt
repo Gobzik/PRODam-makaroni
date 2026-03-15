@@ -11,6 +11,7 @@ import org.gobziii.serservice.infrastructure.persistence.repository.PlayerFriend
 import org.gobziii.serservice.infrastructure.persistence.repository.UserJpaRepository
 import org.gobziii.serservice.infrastructure.service.CatalogCardDto
 import org.gobziii.serservice.infrastructure.service.CatalogClient
+import org.gobziii.serservice.infrastructure.service.MatchClient
 import org.gobziii.serservice.presentation.dto.AchievementResponse
 import org.gobziii.serservice.presentation.dto.FriendResponse
 import org.gobziii.serservice.presentation.dto.PlayerCardResponse
@@ -39,6 +40,7 @@ class UserService(
     private val progressRepository: PlayerProgressJpaRepository,
     private val friendRepository: PlayerFriendJpaRepository,
     private val catalogClient: CatalogClient,
+    private val matchClient: MatchClient,
     private val auditService: AuditService
 ) {
     fun getProfile(userId: String): ProfileResponse {
@@ -217,7 +219,7 @@ class UserService(
                 id = stableNumericId(friend.id),
                 username = friend.displayName,
                 avatarUrl = friend.avatarUrl,
-                status = resolveFriendStatus(friend.lastLoginAt)
+                status = resolveFriendStatus(friend.id, friend.lastLoginAt)
             )
         }
     }
@@ -238,7 +240,7 @@ class UserService(
             id = stableNumericId(target.id),
             username = target.displayName,
             avatarUrl = target.avatarUrl,
-            status = resolveFriendStatus(target.lastLoginAt)
+            status = resolveFriendStatus(target.id, target.lastLoginAt)
         )
     }
 
@@ -303,7 +305,8 @@ class UserService(
         )
     }
 
-    private fun resolveFriendStatus(lastLoginAt: Instant?): String {
+    private fun resolveFriendStatus(friendId: String, lastLoginAt: Instant?): String {
+        if (matchClient.hasActiveMatch(friendId)) return "IN_GAME"
         if (lastLoginAt == null) return "OFFLINE"
         return if (Duration.between(lastLoginAt, Instant.now()).toMinutes() <= 5) "ONLINE" else "OFFLINE"
     }

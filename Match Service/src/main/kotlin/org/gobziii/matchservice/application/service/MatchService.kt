@@ -36,7 +36,7 @@ class MatchService(
         logger.debug("Player {} searching for match with MMR {}", request.playerId, request.mmr)
 
         val activeMatches = matchRepository.findActiveMatches(request.playerId)
-        if (activeMatches.isEmpty()) {
+        if (activeMatches.isNotEmpty()) {
             throw MatchmakingException("Player already has an active match")
         }
 
