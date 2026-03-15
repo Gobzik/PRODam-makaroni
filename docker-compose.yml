@@ -4,6 +4,7 @@ services:
       context: .
       dockerfile: Dockerfile.deploy
     image: match-service:latest
+    restart: unless-stopped
     ports:
       - "${MATCH_SERVICE_PORT:-8080}:8080"
     environment:
@@ -22,6 +23,12 @@ services:
         condition: service_started
       kafka:
         condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8080/actuator/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      start_period: 120s
+      retries: 5
     networks:
       - match-network
 
@@ -30,6 +37,7 @@ services:
       context: ./User Service
       dockerfile: Dockerfile
     image: user-service:latest
+    restart: unless-stopped
     ports:
       - "${USER_SERVICE_PORT:-8082}:8082"
     environment:
@@ -41,11 +49,18 @@ services:
       USERS_CATALOG_BASE_URL: http://catalog-service:8083
       USERS_AUTH_JWT_SECRET: replace-this-with-at-least-32-characters-secret
       USERS_AUTH_RETURN_DEBUG_OTP: "true"
+      SPRING_FLYWAY_BASELINE_ON_MIGRATE: "true"
     depends_on:
       users-postgres:
         condition: service_healthy
       users-redis:
         condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8082/actuator/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      start_period: 120s
+      retries: 5
     networks:
       - match-network
 
@@ -54,6 +69,7 @@ services:
       context: ./Catalog Service
       dockerfile: Dockerfile
     image: catalog-service:latest
+    restart: unless-stopped
     ports:
       - "${CATALOG_SERVICE_PORT:-8083}:8083"
     environment:
@@ -63,11 +79,18 @@ services:
       SPRING_DATA_REDIS_HOST: catalog-redis
       SPRING_DATA_REDIS_PORT: 6379
       CATALOG_ADMIN_INTERNAL_TOKEN: catalog-internal-token
+      SPRING_FLYWAY_BASELINE_ON_MIGRATE: "true"
     depends_on:
       catalog-postgres:
         condition: service_healthy
       catalog-redis:
         condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8083/actuator/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      start_period: 120s
+      retries: 5
     networks:
       - match-network
 
