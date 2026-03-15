@@ -1,129 +1,189 @@
-version: '3.8'
-
 services:
-  # База данных PostgreSQL
-  postgres:
-    image: postgres:15-alpine
-    container_name: match-service-db
-    environment:
-      POSTGRES_DB: matchdb
-      POSTGRES_USER: matchuser
-      POSTGRES_PASSWORD: matchpassword
-    ports:
-      - "5432:5432"
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-    networks:
-      - microservices-network
-    healthcheck:
-      test: [ "CMD-SHELL", "pg_isready -U matchuser" ]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    restart: unless-stopped
-
-  # Redis для кэширования
-  redis:
-    image: redis:7-alpine
-    container_name: match-service-redis
-    ports:
-      - "6379:6379"
-    networks:
-      - microservices-network
-    healthcheck:
-      test: [ "CMD", "redis-cli", "ping" ]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    restart: unless-stopped
-
-  # Match Service
   match-service:
     build:
-      context: ./Match Service
-      dockerfile: Dockerfile
-    container_name: match-service
+      context: .
+      dockerfile: Dockerfile.deploy
+    image: match-service:latest
     ports:
-      - "8081:8080"
+      - "${MATCH_SERVICE_PORT:-8080}:8080"
     environment:
-      # Профиль Spring
       SPRING_PROFILES_ACTIVE: docker
-
-      # Настройки базы данных
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/matchdb
-      SPRING_DATASOURCE_USERNAME: matchuser
-      SPRING_DATASOURCE_PASSWORD: matchpassword
-      SPRING_JPA_HIBERNATE_DDL_AUTO: update
-
-      # Настройки Redis
-      SPRING_REDIS_HOST: redis
-      SPRING_REDIS_PORT: 6379
-
-      # Порт сервера
-      SERVER_PORT: 8080
-
-      # JVM опции (опционально)
-      JAVA_OPTS: -Xmx512m -Xms256m
-
-      # Дополнительные переменные
-      APP_NAME: match-service
-      APP_VERSION: 1.0.0
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/match_db
+      SPRING_DATASOURCE_USERNAME: match_user
+      SPRING_DATASOURCE_PASSWORD: match_pass
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: 6379
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
     depends_on:
       postgres:
         condition: service_healthy
       redis:
-        condition: service_healthy
+        condition: service_started
+      kafka:
+        condition: service_started
     networks:
-      - microservices-network
-    volumes:
-      - ./logs/match-service:/app/logs
-      - ./config:/app/config:ro  # если есть внешние конфиги
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD-SHELL", "curl -f http://localhost:8080/actuator/health || exit 1"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
+      - match-network
 
-  # Adminer для управления БД (только для разработки)
-  adminer:
-    image: adminer:latest
-    container_name: match-service-adminer
+  user-service:
+    build:
+      context: ./User Service
+      dockerfile: Dockerfile
+    image: user-service:latest
     ports:
-      - "8080:8080"
-    networks:
-      - microservices-network
+      - "${USER_SERVICE_PORT:-8082}:8082"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://users-postgres:5432/users_db
+      SPRING_DATASOURCE_USERNAME: users_user
+      SPRING_DATASOURCE_PASSWORD: users_pass
+      SPRING_DATA_REDIS_HOST: users-redis
+      SPRING_DATA_REDIS_PORT: 6379
+      USERS_AUTH_JWT_SECRET: replace-this-with-at-least-32-characters-secret
+      USERS_AUTH_RETURN_DEBUG_OTP: "true"
     depends_on:
-      - postgres
-    restart: unless-stopped
-    profiles:
-      - dev  # запускается только с профилем dev
-
-  # Prometheus для мониторинга (опционально)
-  prometheus:
-    image: prom/prometheus:latest
-    container_name: prometheus
-    ports:
-      - "9090:9090"
-    volumes:
-      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
-      - prometheus_data:/prometheus
+      users-postgres:
+        condition: service_healthy
+      users-redis:
+        condition: service_started
     networks:
-      - microservices-network
-    command:
-      - '--config.file=/etc/prometheus/prometheus.yml'
-      - '--storage.tsdb.path=/prometheus'
-    restart: unless-stopped
-    profiles:
-      - monitoring
+      - match-network
 
-networks:
-  microservices-network:
-    driver: bridge
-    name: microservices-network
+  catalog-service:
+    build:
+      context: ./Catalog Service
+      dockerfile: Dockerfile
+    image: catalog-service:latest
+    ports:
+      - "${CATALOG_SERVICE_PORT:-8083}:8083"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://catalog-postgres:5432/catalog_db
+      SPRING_DATASOURCE_USERNAME: catalog_user
+      SPRING_DATASOURCE_PASSWORD: catalog_pass
+      # Deployment safety-net: allows app to self-heal missing tables in existing DB volumes.
+      SPRING_JPA_HIBERNATE_DDL_AUTO: update
+      SPRING_DATA_REDIS_HOST: catalog-redis
+      SPRING_DATA_REDIS_PORT: 6379
+      CATALOG_ADMIN_INTERNAL_TOKEN: catalog-internal-token
+    depends_on:
+      catalog-postgres:
+        condition: service_healthy
+      catalog-redis:
+        condition: service_started
+    networks:
+      - match-network
+
+  postgres:
+    image: postgres:15
+    environment:
+      POSTGRES_DB: match_db
+      POSTGRES_USER: match_user
+      POSTGRES_PASSWORD: match_pass
+    ports:
+      - "${MATCH_POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U match_user -d match_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - match-network
+
+  redis:
+    image: redis:7
+    ports:
+      - "${MATCH_REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - match-network
+
+  users-postgres:
+    image: postgres:15
+    environment:
+      POSTGRES_DB: users_db
+      POSTGRES_USER: users_user
+      POSTGRES_PASSWORD: users_pass
+    ports:
+      - "${USER_POSTGRES_PORT:-5434}:5432"
+    volumes:
+      - users_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U users_user -d users_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - match-network
+
+  users-redis:
+    image: redis:7
+    ports:
+      - "${USER_REDIS_PORT:-6381}:6379"
+    volumes:
+      - users_redis_data:/data
+    networks:
+      - match-network
+
+  catalog-postgres:
+    image: postgres:15
+    environment:
+      POSTGRES_DB: catalog_db
+      POSTGRES_USER: catalog_user
+      POSTGRES_PASSWORD: catalog_pass
+    ports:
+      - "${CATALOG_POSTGRES_PORT:-5435}:5432"
+    volumes:
+      - catalog_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U catalog_user -d catalog_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - match-network
+
+  catalog-redis:
+    image: redis:7
+    ports:
+      - "${CATALOG_REDIS_PORT:-6382}:6379"
+    volumes:
+      - catalog_redis_data:/data
+    networks:
+      - match-network
+
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.6.1
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    ports:
+      - "${ZOOKEEPER_PORT:-2181}:2181"
+    networks:
+      - match-network
+
+  kafka:
+    image: confluentinc/cp-kafka:7.6.1
+    depends_on:
+      - zookeeper
+    ports:
+      - "${KAFKA_PORT:-9092}:9092"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+    networks:
+      - match-network
 
 volumes:
   postgres_data:
-    name: match-service-postgres-data
-  prometheus_data:
-    name: prometheus-data
+  redis_data:
+  users_postgres_data:
+  users_redis_data:
+  catalog_postgres_data:
+  catalog_redis_data:
+
+networks:
+  match-network:
+    driver: bridge

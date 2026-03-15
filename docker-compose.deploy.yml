@@ -1,0 +1,18 @@
+# CI/CD deploy override.
+# Instead of building from source (which would require copying the entire src tree),
+# this override points each service to Dockerfile.deploy that simply copies the
+# pre-built app.jar artifact produced by the CI build stage.
+services:
+  match-service:
+    build:
+      context: ./Match Service
+      dockerfile: Dockerfile.deploy
+  user-service:
+    build:
+      context: ./User Service
+      dockerfile: Dockerfile.deploy
+  catalog-service:
+    build:
+      context: ./Catalog Service
+      dockerfile: Dockerfile.deploy
+

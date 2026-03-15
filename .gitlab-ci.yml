@@ -3,8 +3,380 @@
 
 include:
   - local: 'Match Service/.gitlab-ci.yml'
+  - local: 'User Service/.gitlab-ci.yml'
+  - local: 'Catalog Service/.gitlab-ci.yml'
 
 stages:
   - build
   - test
   - deploy
+
+deploy:
+  stage: deploy
+  image: ubuntu:22.04
+  timeout: 30m
+  # Override global before_script — deploy не должен cd в папку сервиса
+  before_script: []
+  needs:
+    - job: user_build
+      artifacts: true
+    - job: match_build
+      artifacts: true
+    - job: catalog_build
+      artifacts: true
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "master"'
+      when: manual
+    - if: '$CI_COMMIT_BRANCH == "develop"'
+      when: manual
+    - when: never
+  script:
+    - echo "Starting deploy via SSH..."
+    - |
+      if [ -n "$DEPLOY_SSH_KEY_B64" ] && [ -n "$DEPLOY_HOST" ] && [ -n "$DEPLOY_USER" ]; then
+        set -euo pipefail
+
+        notify_deploy() {
+          local text="$1"
+          if [ -n "${SLACK_WEBHOOK_URL:-}" ] && command -v curl >/dev/null 2>&1; then
+            curl -fsS -X POST -H 'Content-type: application/json' \
+              --data "{\"text\":\"${text}\"}" "$SLACK_WEBHOOK_URL" >/dev/null || true
+          fi
+          if [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_CHAT_ID:-}" ] && command -v curl >/dev/null 2>&1; then
+            curl -fsS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+              --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
+              --data-urlencode "text=${text}" >/dev/null || true
+          fi
+        }
+
+        echo "========================================="
+        echo "SSH deploy — Match Service + User Service + Catalog Service"
+        echo "========================================="
+
+        PRIMARY_DEPLOY_PATH="${DEPLOY_PATH:-/home/$DEPLOY_USER/app}"
+        FALLBACK_DEPLOY_PATH="/home/$DEPLOY_USER/app"
+        EFFECTIVE_DEPLOY_PATH=""
+        SSH_DEPLOY_TIMEOUT="${SSH_DEPLOY_TIMEOUT:-600}"
+        COMPOSE_DEPLOY_TIMEOUT="${COMPOSE_DEPLOY_TIMEOUT:-300}"
+
+        # Установка необходимых пакетов
+        apt-get update -qq
+        apt-get install -y -qq openssh-client curl
+
+        export HOME=/root
+        mkdir -p "$HOME/.ssh"
+        chmod 700 "$HOME/.ssh"
+
+        echo "Decoding SSH key..."
+        echo "$DEPLOY_SSH_KEY_B64" | base64 -d > "$HOME/.ssh/id_rsa"
+        chmod 600 "$HOME/.ssh/id_rsa"
+
+        ssh-keygen -l -f "$HOME/.ssh/id_rsa" || { echo "ERROR: Invalid SSH key"; exit 1; }
+
+        echo "Adding host to known_hosts..."
+        ssh-keyscan -p "${DEPLOY_PORT:-22}" -H "$DEPLOY_HOST" >> "$HOME/.ssh/known_hosts" 2>/dev/null
+
+        SSH_OPTS="-o StrictHostKeyChecking=yes -o ConnectTimeout=10 -p ${DEPLOY_PORT:-22}"
+        SCP_OPTS="-o StrictHostKeyChecking=yes -o ConnectTimeout=10 -P ${DEPLOY_PORT:-22}"
+
+        echo "Testing SSH connection..."
+        ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" "echo '✅ SSH connection successful'" || {
+          echo "ERROR: Cannot connect to $DEPLOY_USER@$DEPLOY_HOST:${DEPLOY_PORT:-22}"
+          exit 1
+        }
+
+        # ── Поиск JAR-файлов из артефактов CI ──────────────────────────────────
+        echo "Looking for JAR files in CI artifacts..."
+
+        MATCH_JAR=$(ls "$CI_PROJECT_DIR/Match Service/build/libs/"*.jar 2>/dev/null \
+                    | grep -v '\-plain\.jar' | head -n 1 || true)
+        USER_JAR=$(ls "$CI_PROJECT_DIR/User Service/build/libs/"*.jar 2>/dev/null \
+                   | grep -v '\-plain\.jar' | head -n 1 || true)
+        CATALOG_JAR=$(ls "$CI_PROJECT_DIR/Catalog Service/build/libs/"*.jar 2>/dev/null \
+                      | grep -v '\-plain\.jar' | head -n 1 || true)
+
+        if [ -z "$MATCH_JAR" ]; then
+          echo "ERROR: Match Service JAR not found in artifacts"
+          echo "Expected: $CI_PROJECT_DIR/Match Service/build/libs/"
+          ls -la "$CI_PROJECT_DIR/Match Service/build/libs/" 2>/dev/null || echo "(directory missing)"
+          exit 1
+        fi
+        if [ -z "$USER_JAR" ]; then
+          echo "ERROR: User Service JAR not found in artifacts"
+          echo "Expected: $CI_PROJECT_DIR/User Service/build/libs/"
+          ls -la "$CI_PROJECT_DIR/User Service/build/libs/" 2>/dev/null || echo "(directory missing)"
+          exit 1
+        fi
+        if [ -z "$CATALOG_JAR" ]; then
+          echo "ERROR: Catalog Service JAR not found in artifacts"
+          echo "Expected: $CI_PROJECT_DIR/Catalog Service/build/libs/"
+          ls -la "$CI_PROJECT_DIR/Catalog Service/build/libs/" 2>/dev/null || echo "(directory missing)"
+          exit 1
+        fi
+
+        echo "Match Service JAR : $MATCH_JAR ($(du -h "$MATCH_JAR" | cut -f1))"
+        echo "User  Service JAR : $USER_JAR ($(du -h "$USER_JAR" | cut -f1))"
+        echo "Catalog Service JAR : $CATALOG_JAR ($(du -h "$CATALOG_JAR" | cut -f1))"
+
+        # ── Создание структуры директорий на сервере ────────────────────────────
+        echo "Creating directory structure on server (primary): $PRIMARY_DEPLOY_PATH"
+        if ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" \
+          "mkdir -p \"$PRIMARY_DEPLOY_PATH/Match Service\" \"$PRIMARY_DEPLOY_PATH/User Service\" \"$PRIMARY_DEPLOY_PATH/Catalog Service\" && echo ok"; then
+          EFFECTIVE_DEPLOY_PATH="$PRIMARY_DEPLOY_PATH"
+          echo "Using deploy path: $EFFECTIVE_DEPLOY_PATH"
+        else
+          echo "WARN: Cannot use primary deploy path: $PRIMARY_DEPLOY_PATH"
+          echo "Trying fallback path: $FALLBACK_DEPLOY_PATH"
+          if ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" \
+            "mkdir -p \"$FALLBACK_DEPLOY_PATH/Match Service\" \"$FALLBACK_DEPLOY_PATH/User Service\" \"$FALLBACK_DEPLOY_PATH/Catalog Service\" && echo ok"; then
+            EFFECTIVE_DEPLOY_PATH="$FALLBACK_DEPLOY_PATH"
+            echo "Using fallback deploy path: $EFFECTIVE_DEPLOY_PATH"
+          else
+            echo "ERROR: Cannot create deploy directories in both paths"
+            echo "Primary : $PRIMARY_DEPLOY_PATH"
+            echo "Fallback: $FALLBACK_DEPLOY_PATH"
+            exit 1
+          fi
+        fi
+
+        # Дополнительная верификация — убеждаемся, что каталоги действительно существуют
+        echo "Verifying remote directories..."
+        ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" \
+          "test -d \"$EFFECTIVE_DEPLOY_PATH/Match Service\" && test -d \"$EFFECTIVE_DEPLOY_PATH/User Service\" && test -d \"$EFFECTIVE_DEPLOY_PATH/Catalog Service\"" || {
+          echo "ERROR: Remote directories still missing after mkdir, aborting"
+          ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" "ls -la \"$EFFECTIVE_DEPLOY_PATH/\" || true"
+          exit 1
+        }
+        echo "Remote directories OK: $EFFECTIVE_DEPLOY_PATH/{Match Service,User Service,Catalog Service}"
+
+        # ── Копирование JAR-файлов ───────────────────────────────────────────────
+        echo "Copying JARs..."
+        scp $SCP_OPTS "$MATCH_JAR" \
+          "${DEPLOY_USER}@${DEPLOY_HOST}:${EFFECTIVE_DEPLOY_PATH}/Match\\ Service/app.jar" || {
+          echo "ERROR: Failed to copy Match Service JAR"; exit 1
+        }
+        scp $SCP_OPTS "$USER_JAR" \
+          "${DEPLOY_USER}@${DEPLOY_HOST}:${EFFECTIVE_DEPLOY_PATH}/User\\ Service/app.jar" || {
+          echo "ERROR: Failed to copy User Service JAR"; exit 1
+        }
+        scp $SCP_OPTS "$CATALOG_JAR" \
+          "${DEPLOY_USER}@${DEPLOY_HOST}:${EFFECTIVE_DEPLOY_PATH}/Catalog\\ Service/app.jar" || {
+          echo "ERROR: Failed to copy Catalog Service JAR"; exit 1
+        }
+
+        # ── Копирование deploy-Dockerfile'ов ────────────────────────────────────
+        echo "Copying Dockerfile.deploy files..."
+        scp $SCP_OPTS \
+          "$CI_PROJECT_DIR/Match Service/Dockerfile.deploy" \
+          "${DEPLOY_USER}@${DEPLOY_HOST}:${EFFECTIVE_DEPLOY_PATH}/Match\\ Service/Dockerfile.deploy"
+        scp $SCP_OPTS \
+          "$CI_PROJECT_DIR/User Service/Dockerfile.deploy" \
+          "${DEPLOY_USER}@${DEPLOY_HOST}:${EFFECTIVE_DEPLOY_PATH}/User\\ Service/Dockerfile.deploy"
+        scp $SCP_OPTS \
+          "$CI_PROJECT_DIR/Catalog Service/Dockerfile.deploy" \
+          "${DEPLOY_USER}@${DEPLOY_HOST}:${EFFECTIVE_DEPLOY_PATH}/Catalog\\ Service/Dockerfile.deploy"
+
+        # ── Копирование docker-compose файлов ───────────────────────────────────
+        echo "Copying docker-compose files..."
+        scp $SCP_OPTS \
+          "$CI_PROJECT_DIR/docker-compose.yml" \
+          "$CI_PROJECT_DIR/docker-compose.deploy.yml" \
+          "$DEPLOY_USER@$DEPLOY_HOST:$EFFECTIVE_DEPLOY_PATH/"
+
+        echo "✅ All files copied successfully"
+
+        # ── Запуск docker compose на сервере ────────────────────────────────────
+        echo "Running docker compose on remote host..."
+        REMOTE_SCRIPT="$(printf '%s\n' \
+          'set -eo pipefail' \
+          'CURRENT_STEP="init"' \
+          'trap '\''echo "ERROR: failed at step: ${CURRENT_STEP}"'\'' ERR' \
+          'cd "$REMOTE_DEPLOY_PATH"' \
+          '' \
+          'CURRENT_STEP="detect_compose"' \
+          'if docker compose version >/dev/null 2>&1; then' \
+          '  COMPOSE_BIN="docker compose"' \
+          'elif command -v docker-compose >/dev/null 2>&1; then' \
+          '  COMPOSE_BIN="docker-compose"' \
+          'else' \
+          '  echo "ERROR: docker compose not found on server"' \
+          '  exit 1' \
+          'fi' \
+          'echo "Compose binary: $COMPOSE_BIN"' \
+          '' \
+          'CURRENT_STEP="compose_down"' \
+          'echo "=== Stopping previous deployment (--remove-orphans) ==="' \
+          '$COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml down --remove-orphans 2>&1 || true' \
+          '' \
+          'CURRENT_STEP="cleanup_legacy"' \
+          'echo "=== Removing legacy fixed-name containers (if any) ==="' \
+          'docker rm -f match-service user-service catalog-service postgres redis users-postgres users-redis catalog-postgres catalog-redis zookeeper kafka 2>&1 || true' \
+          '' \
+          'CURRENT_STEP="pull_infra"' \
+          'echo "=== Pulling infrastructure images ==="' \
+          '$COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml pull --ignore-pull-failures 2>&1 || echo "WARN: some images could not be pulled (may use cache)"' \
+          '' \
+          'CURRENT_STEP="build_apps"' \
+          'echo "=== Building application images ==="' \
+          '$COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml build 2>&1' \
+          '' \
+          'CURRENT_STEP="start_infra"' \
+          'echo "=== Starting infrastructure containers first ==="' \
+          'set +e' \
+          '$COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml up -d postgres users-postgres catalog-postgres redis users-redis catalog-redis zookeeper kafka 2>&1' \
+          'UP_EXIT=$?' \
+          'set -e' \
+          '' \
+          'if [ "$UP_EXIT" != "0" ]; then' \
+          '  echo "ERROR: infra startup failed with code $UP_EXIT"' \
+          '  echo "--- Container status ---"' \
+          '  $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml ps 2>&1 || true' \
+          '  echo "--- Service logs (last 80 lines) ---"' \
+          '  $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml logs --tail=80 2>&1 || true' \
+          '  echo "--- All containers on host ---"' \
+          '  docker ps -a 2>&1 || true' \
+          '  exit 1' \
+          'fi' \
+          '' \
+          'CURRENT_STEP="wait_users_postgres"' \
+          'echo "=== Waiting users-postgres readiness for safety SQL ==="' \
+          'READY=0' \
+          'for i in $(seq 1 30); do' \
+          '  if $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml exec -T users-postgres pg_isready -U users_user -d users_db >/dev/null 2>&1; then' \
+          '    READY=1' \
+          '    break' \
+          '  fi' \
+          '  sleep 2' \
+          'done' \
+          'if [ "$READY" != "1" ]; then' \
+          '  echo "WARN: users-postgres is not ready for safety SQL yet; continue with app startup"' \
+          'fi' \
+          '' \
+          'CURRENT_STEP="wait_catalog_postgres"' \
+          'echo "=== Waiting catalog-postgres readiness for safety SQL ==="' \
+          'READY=0' \
+          'for i in $(seq 1 30); do' \
+          '  if $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml exec -T catalog-postgres pg_isready -U catalog_user -d catalog_db >/dev/null 2>&1; then' \
+          '    READY=1' \
+          '    break' \
+          '  fi' \
+          '  sleep 2' \
+          'done' \
+          'if [ "$READY" != "1" ]; then' \
+          '  echo "WARN: catalog-postgres is not ready for safety SQL yet; continue with app startup"' \
+          'fi' \
+          '' \
+          'CURRENT_STEP="safety_sql"' \
+          'echo "=== Ensuring required users_db tables exist (safety net) ==="' \
+          'if ! $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml exec -T users-postgres psql -U users_user -d users_db -v ON_ERROR_STOP=1 -c "CREATE TABLE IF NOT EXISTS audit_events (id VARCHAR(64) PRIMARY KEY, actor_id VARCHAR(64), request_id VARCHAR(64) NOT NULL, event_type VARCHAR(64) NOT NULL, payload_json TEXT NOT NULL, created_at TIMESTAMP NOT NULL); CREATE INDEX IF NOT EXISTS idx_audit_created_at ON audit_events(created_at DESC);" 2>&1; then' \
+          '  echo "WARN: safety SQL step failed; continuing because Flyway migrations will align schema"' \
+          'fi' \
+          '' \
+          'CURRENT_STEP="safety_sql_catalog"' \
+          'echo "=== Ensuring required catalog_db tables exist (safety net) ==="' \
+          'if ! $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml exec -T catalog-postgres psql -U catalog_user -d catalog_db -v ON_ERROR_STOP=1 -c "CREATE TABLE IF NOT EXISTS balance_patches (id BIGSERIAL PRIMARY KEY, card_id VARCHAR(64) NOT NULL, author_id VARCHAR(64) NOT NULL, reason VARCHAR(256) NOT NULL, patch_payload TEXT NOT NULL, applied_version BIGINT NOT NULL, created_at TIMESTAMP NOT NULL); CREATE INDEX IF NOT EXISTS idx_balance_patches_card_id_created_at ON balance_patches(card_id, created_at DESC);" 2>&1; then' \
+          '  echo "WARN: catalog safety SQL step failed; continuing because Flyway migrations will align schema"' \
+          'fi' \
+          '' \
+          'CURRENT_STEP="start_apps"' \
+          'echo "=== Starting application containers ==="' \
+          'UP_EXIT=1' \
+          'for attempt in 1 2 3; do' \
+          '  set +e' \
+          '  $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml up -d match-service user-service catalog-service 2>&1' \
+          '  UP_EXIT=$?' \
+          '  set -e' \
+          '  if [ "$UP_EXIT" = "0" ]; then' \
+          '    break' \
+          '  fi' \
+          '  echo "WARN: application startup attempt ${attempt} failed with code $UP_EXIT"' \
+          '  sleep 5' \
+          'done' \
+          '' \
+          'if [ "$UP_EXIT" != "0" ]; then' \
+          '  echo "ERROR: application startup failed with code $UP_EXIT"' \
+          '  echo "--- Container status ---"' \
+          '  $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml ps 2>&1 || true' \
+          '  echo "--- Service logs (last 120 lines) ---"' \
+          '  $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml logs --tail=120 match-service user-service catalog-service 2>&1 || true' \
+          '  exit 1' \
+          'fi' \
+          '' \
+          'CURRENT_STEP="final_status"' \
+          'echo "=== Final container status ==="' \
+          '$COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml ps 2>&1 || true' \
+          '' \
+          'CURRENT_STEP="services_check"' \
+          'echo "=== Running services check ==="' \
+          'echo "Waiting 25s for startup stabilization..."' \
+          'sleep 25' \
+          'RUNNING_SERVICES="$($COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml ps --services --status running 2>/dev/null || true)"' \
+          'echo "$RUNNING_SERVICES"' \
+          'echo "$RUNNING_SERVICES" | grep -q "^match-service$" || { echo "ERROR: match-service is not running"; $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml logs --tail=120 match-service || true; exit 1; }' \
+          'echo "$RUNNING_SERVICES" | grep -q "^user-service$" || { echo "ERROR: user-service is not running"; $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml logs --tail=120 user-service || true; exit 1; }' \
+          'echo "$RUNNING_SERVICES" | grep -q "^catalog-service$" || { echo "ERROR: catalog-service is not running"; $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml logs --tail=120 catalog-service || true; exit 1; }' \
+          '' \
+          'echo "Services are running: match-service, user-service, catalog-service"')"
+
+        if ! timeout "$SSH_DEPLOY_TIMEOUT" \
+             ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" \
+             "REMOTE_DEPLOY_PATH=\"$EFFECTIVE_DEPLOY_PATH\" bash -s" \
+             <<< "$REMOTE_SCRIPT"; then
+          notify_deploy "🚨 Deploy FAILED — ${CI_PROJECT_PATH} (${CI_COMMIT_REF_NAME}) on ${DEPLOY_HOST}"
+          echo "ERROR: Remote deploy failed"
+          exit 1
+        fi
+
+        echo "Running post-deploy app verification on remote host..."
+        POST_VERIFY_SCRIPT="$(printf '%s\n' \
+          'set -eo pipefail' \
+          'cd "$REMOTE_DEPLOY_PATH"' \
+          '' \
+          'if docker compose version >/dev/null 2>&1; then' \
+          '  COMPOSE_BIN="docker compose"' \
+          'elif command -v docker-compose >/dev/null 2>&1; then' \
+          '  COMPOSE_BIN="docker-compose"' \
+          'else' \
+          '  echo "ERROR: docker compose not found on server"' \
+          '  exit 1' \
+          'fi' \
+          '' \
+          'echo "=== Post-deploy: ensuring app containers are up ==="' \
+          '$COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml up -d match-service user-service catalog-service 2>&1' \
+          '' \
+          'echo "=== Post-deploy: waiting 20s and checking running services ==="' \
+          'sleep 20' \
+          'RUNNING_SERVICES="$($COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml ps --services --status running 2>/dev/null || true)"' \
+          'echo "$RUNNING_SERVICES"' \
+          'echo "$RUNNING_SERVICES" | grep -q "^match-service$" || { echo "ERROR: match-service is not running after post-verify"; $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml logs --tail=120 match-service || true; exit 1; }' \
+          'echo "$RUNNING_SERVICES" | grep -q "^user-service$" || { echo "ERROR: user-service is not running after post-verify"; $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml logs --tail=120 user-service || true; exit 1; }' \
+          'echo "$RUNNING_SERVICES" | grep -q "^catalog-service$" || { echo "ERROR: catalog-service is not running after post-verify"; $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml logs --tail=120 catalog-service || true; exit 1; }' \
+          '' \
+          'echo "Post-deploy verification passed"')"
+
+        if ! timeout "$COMPOSE_DEPLOY_TIMEOUT" \
+             ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" \
+             "REMOTE_DEPLOY_PATH=\"$EFFECTIVE_DEPLOY_PATH\" bash -s" \
+             <<< "$POST_VERIFY_SCRIPT"; then
+          notify_deploy "🚨 Deploy FAILED at post-verify — ${CI_PROJECT_PATH} (${CI_COMMIT_REF_NAME}) on ${DEPLOY_HOST}"
+          echo "ERROR: post-deploy app verification failed"
+          exit 1
+        fi
+
+        notify_deploy "✅ Deploy SUCCESS — ${CI_PROJECT_PATH} (${CI_COMMIT_REF_NAME}) on ${DEPLOY_HOST}"
+        echo "========================================="
+        echo "✅ SSH deploy completed successfully!"
+        echo "========================================="
+
+      else
+        echo "========================================="
+        echo "ERROR: SSH deploy variables not set"
+        echo "Required: DEPLOY_SSH_KEY_B64, DEPLOY_HOST, DEPLOY_USER"
+        echo "Optional: DEPLOY_PATH, DEPLOY_PORT, SSH_DEPLOY_TIMEOUT (auto-fallback to /home/$DEPLOY_USER/app)"
+        echo "========================================="
+        exit 1
+      fi
+
+  environment:
+    name: production
+    url: https://example.com

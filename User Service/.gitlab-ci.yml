@@ -1,0 +1,55 @@
+variables:
+  GRADLE_USER_HOME: "$CI_PROJECT_DIR/.gradle"
+
+.user_service_job:
+  image: gradle:8-jdk17
+  before_script:
+    - 'SERVICE_DIR="$CI_PROJECT_DIR/User Service"'
+    - 'echo "Service dir: [$SERVICE_DIR]"'
+    - 'cd "$SERVICE_DIR"'
+    - |
+      if [ ! -f "./settings.gradle.kts" ] || [ ! -f "./build.gradle.kts" ]; then
+        echo "ERROR: User Service is missing Gradle project files (settings.gradle.kts/build.gradle.kts)"
+        ls -la
+        exit 1
+      fi
+
+      if [ -f "./gradlew" ]; then
+        chmod +x ./gradlew
+        export GRADLE_CMD="./gradlew"
+      elif command -v gradle >/dev/null 2>&1; then
+        echo "WARN: gradlew not found, falling back to system gradle"
+        export GRADLE_CMD="gradle"
+      else
+        echo "ERROR: Neither ./gradlew nor system gradle is available"
+        exit 1
+      fi
+
+user_build:
+  extends: .user_service_job
+  stage: build
+  script:
+    - $GRADLE_CMD clean assemble --no-daemon --stacktrace
+  artifacts:
+    paths:
+      - "User Service/build/libs/"  # Это правильный путь
+    expire_in: 1 day
+
+user_lint:
+  extends: .user_service_job
+  stage: test
+  script:
+    - $GRADLE_CMD check --no-daemon
+
+user_test:
+  extends: .user_service_job
+  stage: test
+  script:
+    - $GRADLE_CMD test --no-daemon
+  artifacts:
+    when: always
+    reports:
+      junit: "User Service/build/test-results/test/TEST-*.xml"
+
+# Job деплоя для ветки develop
+
