@@ -6,6 +6,7 @@ import org.gobziii.serservice.domain.exception.TooManyRequestsException
 import org.gobziii.serservice.domain.exception.UnauthorizedException
 import org.gobziii.serservice.domain.exception.ValidationException
 import org.gobziii.serservice.presentation.dto.ErrorResponse
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.MethodArgumentNotValidException
@@ -36,6 +37,12 @@ class GlobalExceptionHandler {
 
     @ExceptionHandler(TooManyRequestsException::class)
     fun handleTooMany(ex: TooManyRequestsException): ResponseEntity<ErrorResponse> = error(HttpStatus.TOO_MANY_REQUESTS, ex.message ?: "Too many requests")
+
+    @ExceptionHandler(DataIntegrityViolationException::class)
+    fun handleDataIntegrity(ex: DataIntegrityViolationException): ResponseEntity<ErrorResponse> {
+        val message = "Request violates data constraints"
+        return error(HttpStatus.BAD_REQUEST, message)
+    }
 
     @ExceptionHandler(Exception::class)
     fun handleGeneric(ex: Exception): ResponseEntity<ErrorResponse> = error(HttpStatus.INTERNAL_SERVER_ERROR, ex.message ?: "Internal error")

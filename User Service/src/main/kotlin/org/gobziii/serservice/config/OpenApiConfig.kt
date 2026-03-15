@@ -6,8 +6,7 @@ import io.swagger.v3.oas.annotations.enums.SecuritySchemeType
 import io.swagger.v3.oas.annotations.info.Contact
 import io.swagger.v3.oas.annotations.info.Info
 import io.swagger.v3.oas.annotations.security.SecurityScheme
-import org.springdoc.core.models.GroupedOpenApi
-import org.springframework.context.annotation.Bean
+import io.swagger.v3.oas.annotations.tags.Tag
 import org.springframework.context.annotation.Configuration
 
 @Configuration
@@ -17,7 +16,13 @@ import org.springframework.context.annotation.Configuration
         version = "v1",
         description = "API для мобильного клиента: регистрация и вход по email, профиль, колоды, прогресс и коллекция карт.",
         contact = Contact(name = "Backend Team")
-    )
+    ),
+    tags = [
+        Tag(name = "Auth", description = "Регистрация, вход и обновление токенов"),
+        Tag(name = "User", description = "Профиль, карты, прогресс, колоды и social-функции"),
+        Tag(name = "Internal", description = "Внутренние endpoint-ы для сервисов"),
+        Tag(name = "Health", description = "Технические endpoint-ы состояния сервиса")
+    ]
 )
 @SecurityScheme(
     name = "bearerAuth",
@@ -29,41 +34,4 @@ import org.springframework.context.annotation.Configuration
 )
 class OpenApiConfig
 
-@Configuration
-class OpenApiGroupsConfig {
-    @Bean
-    fun authApiGroup(): GroupedOpenApi = GroupedOpenApi.builder()
-        .group("01-auth")
-        .pathsToMatch("/api/v1/auth/**")
-        .build()
-
-    @Bean
-    fun userApiGroup(): GroupedOpenApi = GroupedOpenApi.builder()
-        .group("02-user")
-        .pathsToMatch(
-            "/api/v1/profile/**",
-            "/api/v1/cards/**",
-            "/api/v1/progress/**",
-            "/api/v1/decks/**"
-        )
-        .build()
-
-    @Bean
-    fun playersApiGroup(): GroupedOpenApi = GroupedOpenApi.builder()
-        .group("03-players")
-        .pathsToMatch("/api/v1/players/**")
-        .build()
-
-    @Bean
-    fun internalApiGroup(): GroupedOpenApi = GroupedOpenApi.builder()
-        .group("04-internal")
-        .pathsToMatch("/api/v1/internal/**")
-        .build()
-
-    @Bean
-    fun healthApiGroup(): GroupedOpenApi = GroupedOpenApi.builder()
-        .group("05-health")
-        .pathsToMatch("/api/v1/health/**")
-        .build()
-}
 
