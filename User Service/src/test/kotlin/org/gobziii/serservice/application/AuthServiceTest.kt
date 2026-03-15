@@ -13,6 +13,7 @@ import org.gobziii.serservice.infrastructure.persistence.repository.DeckJpaRepos
 import org.gobziii.serservice.infrastructure.persistence.repository.PlayerProgressJpaRepository
 import org.gobziii.serservice.infrastructure.persistence.repository.RefreshTokenJpaRepository
 import org.gobziii.serservice.infrastructure.persistence.repository.UserJpaRepository
+import org.gobziii.serservice.infrastructure.service.CatalogClient
 import org.gobziii.serservice.infrastructure.service.JwtService
 import org.gobziii.serservice.presentation.dto.LoginRequest
 import org.gobziii.serservice.presentation.dto.RegisterRequest
@@ -38,6 +39,7 @@ class AuthServiceTest {
         val deckRepository = mock<DeckJpaRepository>()
         val refreshRepository = mock<RefreshTokenJpaRepository>()
         val auditRepository = mock<AuditEventJpaRepository>()
+        val catalogClient = mock<CatalogClient>().also { whenever(it.fetchCards(any())).thenReturn(emptyList()) }
         val passwordEncoder = BCryptPasswordEncoder()
 
         val usersByEmail = mutableMapOf<String, UserEntity>()
@@ -83,7 +85,8 @@ class AuthServiceTest {
             jwtService = JwtService(props),
             auditService = AuditService(auditRepository, ObjectMapper()),
             authProperties = props,
-            passwordEncoder = passwordEncoder
+            passwordEncoder = passwordEncoder,
+            catalogClient = catalogClient
         )
 
         val registered = service.register(
@@ -119,6 +122,7 @@ class AuthServiceTest {
         val deckRepository = mock<DeckJpaRepository>()
         val refreshRepository = mock<RefreshTokenJpaRepository>()
         val auditRepository = mock<AuditEventJpaRepository>()
+        val catalogClient = mock<CatalogClient>().also { whenever(it.fetchCards(any())).thenReturn(emptyList()) }
         val passwordEncoder = BCryptPasswordEncoder()
 
         whenever(userRepository.existsByEmailIgnoreCase(any<String>())).thenReturn(false)
@@ -138,7 +142,8 @@ class AuthServiceTest {
             jwtService = JwtService(props),
             auditService = AuditService(auditRepository, ObjectMapper()),
             authProperties = props,
-            passwordEncoder = passwordEncoder
+            passwordEncoder = passwordEncoder,
+            catalogClient = catalogClient
         )
 
         assertThrows<ValidationException> {
@@ -153,6 +158,5 @@ class AuthServiceTest {
         }
     }
 }
-
 
 

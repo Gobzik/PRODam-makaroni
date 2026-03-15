@@ -16,6 +16,7 @@ import org.gobziii.serservice.infrastructure.persistence.repository.DeckJpaRepos
 import org.gobziii.serservice.infrastructure.persistence.repository.PlayerProgressJpaRepository
 import org.gobziii.serservice.infrastructure.persistence.repository.RefreshTokenJpaRepository
 import org.gobziii.serservice.infrastructure.persistence.repository.UserJpaRepository
+import org.gobziii.serservice.infrastructure.service.CatalogClient
 import org.gobziii.serservice.infrastructure.service.JwtService
 import org.gobziii.serservice.presentation.dto.LoginRequest
 import org.gobziii.serservice.presentation.dto.RegisterRequest
@@ -37,7 +38,8 @@ class AuthService(
     private val jwtService: JwtService,
     private val auditService: AuditService,
     private val authProperties: AuthProperties,
-    private val passwordEncoder: PasswordEncoder
+    private val passwordEncoder: PasswordEncoder,
+    private val catalogClient: CatalogClient
 ) {
     fun register(request: RegisterRequest, requestId: String): TokenResponse {
         val email = normalizeEmail(request.email)
@@ -105,8 +107,14 @@ class AuthService(
     private fun provisionStarterData(userId: String) {
         progressRepository.save(PlayerProgressEntity(userId = userId))
 
-        val starterCards = listOf("CARD_001", "CARD_002", "CARD_003", "CARD_004", "CARD_005")
-        cardOwnershipRepository.saveAll(starterCards.map { CardOwnershipEntity(userId = userId, cardId = it, quantity = 1) })
+        // Take first 5 cards from catalog as starter deck. Fall back to empty deck if catalog is unavailable.
+        val starterCards = catalogClient.fetchCards(5).map { it.id }.take(5)
+
+        if (starterCards.isNotEmpty()) {
+            cardOwnershipRepository.saveAll(
+                starterCards.map { CardOwnershipEntity(userId = userId, cardId = it, quantity = 1) }
+            )
+        }
 
         deckRepository.save(
             DeckEntity(

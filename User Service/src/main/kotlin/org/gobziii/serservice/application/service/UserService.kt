@@ -117,6 +117,7 @@ class UserService(
     }
 
     fun createDeck(userId: String, requestId: String, request: UpsertDeckRequest): DeckResponse {
+        validateCardOwnership(userId, request.cardIds)
         val created = deckRepository.save(
             DeckEntity(
                 userId = userId,
@@ -132,6 +133,7 @@ class UserService(
     fun updateDeck(userId: String, deckId: String, requestId: String, request: UpsertDeckRequest): DeckResponse {
         val deck = deckRepository.findById(deckId).orElseThrow { NotFoundException("Deck not found") }
         if (deck.userId != userId) throw NotFoundException("Deck not found")
+        validateCardOwnership(userId, request.cardIds)
 
         deck.name = request.name
         deck.cardIds = request.cardIds.joinToString(",")
@@ -295,6 +297,18 @@ class UserService(
             ?.friendId
             ?: throw NotFoundException("Friend not found")
         friendRepository.deleteByPlayerIdAndFriendId(playerId, friendId)
+    }
+
+    private fun validateCardOwnership(userId: String, cardIds: List<String>) {
+        if (cardIds.isEmpty()) return
+        val ownedCardIds = cardsRepository.findByUserId(userId)
+            .filter { it.quantity > 0 }
+            .map { it.cardId }
+            .toSet()
+        val missing = cardIds.filter { it !in ownedCardIds }
+        if (missing.isNotEmpty()) {
+            throw ValidationException("Cards not in your collection: $missing")
+        }
     }
 
     private fun DeckEntity.toResponse(): DeckResponse {

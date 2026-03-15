@@ -15,7 +15,6 @@ import org.gobziii.serservice.presentation.dto.DeckResponse
 import org.gobziii.serservice.presentation.dto.ErrorResponse
 import org.gobziii.serservice.presentation.dto.AddFriendRequest
 import org.gobziii.serservice.presentation.dto.FriendResponse
-import org.gobziii.serservice.presentation.dto.PlayerCardResponse
 import org.gobziii.serservice.presentation.dto.ProgressResponse
 import org.gobziii.serservice.presentation.dto.UpsertDeckRequest
 import org.springframework.http.ResponseEntity
@@ -185,22 +184,6 @@ class UserController(
         return ResponseEntity.noContent().build()
     }
 
-    @GetMapping("/players/{playerId}/cards")
-    @Operation(tags = ["Cards"], summary = "Получить коллекцию игрока", description = "Возвращает расширенные данные карт для mobile")
-    @ApiResponses(
-        value = [
-            ApiResponse(responseCode = "200", description = "Коллекция игрока", content = [Content(schema = Schema(implementation = PlayerCardResponse::class))]),
-            ApiResponse(responseCode = "401", description = "Проблема с access token", content = [Content(schema = Schema(implementation = ErrorResponse::class))]),
-            ApiResponse(responseCode = "403", description = "Нет доступа к чужой коллекции", content = [Content(schema = Schema(implementation = ErrorResponse::class))])
-        ]
-    )
-    fun getPlayerCards(
-        @PathVariable playerId: String,
-        @Parameter(hidden = true) @RequestAttribute("userId") userId: String
-    ): ResponseEntity<List<PlayerCardResponse>> {
-        requireSelfAccess(playerId, userId)
-        return ResponseEntity.ok(userService.getPlayerCards(playerId))
-    }
 
     @GetMapping("/players/{playerId}/friends")
     @Operation(tags = ["Social"], summary = "Получить друзей", description = "Возвращает список друзей игрока")
