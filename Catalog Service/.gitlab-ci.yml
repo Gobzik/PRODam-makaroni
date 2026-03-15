@@ -29,7 +29,7 @@ catalog_build:
   extends: .catalog_service_job
   stage: build
   script:
-    - $GRADLE_CMD clean assemble --no-daemon --stacktrace
+    - $GRADLE_CMD clean bootJar --no-daemon --stacktrace
   artifacts:
     paths:
       - "Catalog Service/build/libs/"
@@ -50,4 +50,5 @@ catalog_test:
     when: always
     reports:
       junit: "Catalog Service/build/test-results/test/TEST-*.xml"
+
 
