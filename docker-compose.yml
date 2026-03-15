@@ -36,8 +36,6 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://users-postgres:5432/users_db
       SPRING_DATASOURCE_USERNAME: users_user
       SPRING_DATASOURCE_PASSWORD: users_pass
-      # Safety for old persistent volumes: allow Hibernate to auto-create missing tables/columns.
-      SPRING_JPA_HIBERNATE_DDL_AUTO: update
       SPRING_DATA_REDIS_HOST: users-redis
       SPRING_DATA_REDIS_PORT: 6379
       USERS_CATALOG_BASE_URL: http://catalog-service:8083
@@ -62,8 +60,6 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://catalog-postgres:5432/catalog_db
       SPRING_DATASOURCE_USERNAME: catalog_user
       SPRING_DATASOURCE_PASSWORD: catalog_pass
-      # Safety for old persistent volumes: allow Hibernate to auto-create missing tables/columns.
-      SPRING_JPA_HIBERNATE_DDL_AUTO: update
       SPRING_DATA_REDIS_HOST: catalog-redis
       SPRING_DATA_REDIS_PORT: 6379
       CATALOG_ADMIN_INTERNAL_TOKEN: catalog-internal-token
