@@ -5,10 +5,14 @@
 services:
   match-service:
     build:
-      context: ./match-service
+      context: ./Match Service
       dockerfile: Dockerfile.deploy
   user-service:
     build:
-      context: ./user-service
+      context: ./User Service
+      dockerfile: Dockerfile.deploy
+  catalog-service:
+    build:
+      context: ./Catalog Service
       dockerfile: Dockerfile.deploy
 
