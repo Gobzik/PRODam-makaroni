@@ -221,11 +221,11 @@ deploy:
           '' \
           'CURRENT_STEP="pull_infra"' \
           'echo "=== Pulling infrastructure images ==="' \
-          '$COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml pull --ignore-pull-failures 2>&1 || echo "WARN: some images could not be pulled (may use cache)"' \
+          '$COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml pull --ignore-pull-failures --quiet 2>&1 || echo "WARN: some images could not be pulled (may use cache)"' \
           '' \
           'CURRENT_STEP="build_apps"' \
           'echo "=== Building application images ==="' \
-          '$COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml build --no-cache 2>&1' \
+          '$COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml build --no-cache --progress=plain 2>&1 | tail -30' \
           '' \
           'CURRENT_STEP="start_infra"' \
           'echo "=== Starting infrastructure containers first ==="' \
@@ -244,6 +244,9 @@ deploy:
           '  docker ps -a 2>&1 || true' \
           '  exit 1' \
           'fi' \
+          '' \
+          'echo "=== Infra containers running ==="' \
+          'docker ps --format "table {{.Names}}\t{{.Status}}" 2>&1 || true' \
           '' \
           'CURRENT_STEP="wait_users_postgres"' \
           'echo "=== Waiting users-postgres readiness for safety SQL ==="' \
@@ -313,6 +316,9 @@ deploy:
           '  echo "WARN: application startup attempt ${attempt} failed with code $UP_EXIT"' \
           '  sleep 5' \
           'done' \
+          '' \
+          'echo "=== Container state right after up ==="' \
+          'docker ps -a --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}" 2>&1 || true' \
           '' \
           'if [ "$UP_EXIT" != "0" ]; then' \
           '  echo "ERROR: application startup failed with code $UP_EXIT"' \
