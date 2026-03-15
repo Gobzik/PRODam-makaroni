@@ -9,6 +9,7 @@ import org.gobziii.serservice.presentation.dto.ErrorResponse
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
+import org.slf4j.LoggerFactory
 import org.springframework.web.bind.MethodArgumentNotValidException
 import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.RestControllerAdvice
@@ -16,6 +17,7 @@ import java.time.Instant
 
 @RestControllerAdvice
 class GlobalExceptionHandler {
+    private val logger = LoggerFactory.getLogger(GlobalExceptionHandler::class.java)
 
     @ExceptionHandler(ValidationException::class)
     fun handleValidation(ex: ValidationException): ResponseEntity<ErrorResponse> = error(HttpStatus.BAD_REQUEST, ex.message ?: "Validation error")
@@ -40,7 +42,18 @@ class GlobalExceptionHandler {
 
     @ExceptionHandler(DataIntegrityViolationException::class)
     fun handleDataIntegrity(ex: DataIntegrityViolationException): ResponseEntity<ErrorResponse> {
-        val message = "Request violates data constraints"
+        val rawMessage = ex.mostSpecificCause?.message ?: ex.message.orEmpty()
+        logger.warn("Data integrity violation: {}", rawMessage)
+
+        val message = when {
+            rawMessage.contains("phone_e164", ignoreCase = true) ->
+                "Database schema is outdated: users.phone_e164 is still NOT NULL. Apply latest Flyway migrations."
+            rawMessage.contains("uq_users_email_ci", ignoreCase = true) ||
+                rawMessage.contains("users_email_key", ignoreCase = true) ||
+                (rawMessage.contains("email", ignoreCase = true) && rawMessage.contains("duplicate", ignoreCase = true)) ->
+                "Email is already registered"
+            else -> "Request violates data constraints"
+        }
         return error(HttpStatus.BAD_REQUEST, message)
     }
 
