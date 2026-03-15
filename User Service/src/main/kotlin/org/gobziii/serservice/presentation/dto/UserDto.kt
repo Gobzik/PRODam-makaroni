@@ -35,7 +35,7 @@ data class DeckResponse(
     val id: String,
     @field:Schema(description = "Название колоды", example = "Control Deck")
     val name: String,
-    @field:Schema(description = "Ровно 5 ID карт в колоде", example = "[\"card_001\",\"card_042\",\"card_128\",\"card_256\",\"card_512\"]")
+    @field:Schema(description = "До 5 ID карт в колоде", example = "[\"card_001\",\"card_042\",\"card_128\"]")
     val cardIds: List<String>,
     @field:Schema(description = "Признак активной колоды")
     val isActive: Boolean
@@ -47,8 +47,8 @@ data class UpsertDeckRequest(
     @field:Size(max = 64)
     @field:Schema(description = "Название колоды (до 64 символов)", example = "Aggro #1")
     val name: String,
-    @field:Size(min = 5, max = 5)
-    @field:Schema(description = "Список из 5 ID карт", example = "[\"card_001\",\"card_002\",\"card_003\",\"card_004\",\"card_005\"]")
+    @field:Size(max = 5)
+    @field:Schema(description = "Список из 0..5 ID карт", example = "[\"card_001\",\"card_002\"]")
     val cardIds: List<String>
 )
 
@@ -152,8 +152,8 @@ data class UpsertPlayerDeckRequest(
     @field:Size(max = 64)
     @field:Schema(description = "Название колоды", example = "Aggro #1")
     val name: String,
-    @field:Size(min = 5, max = 5)
-    @field:Schema(description = "Ровно 5 id карт", example = "[\"CARD_001\",\"CARD_002\",\"CARD_003\",\"CARD_004\",\"CARD_005\"]")
+    @field:Size(max = 5)
+    @field:Schema(description = "От 0 до 5 id карт", example = "[\"CARD_001\",\"CARD_002\"]")
     val cardIds: List<String>
 )
 

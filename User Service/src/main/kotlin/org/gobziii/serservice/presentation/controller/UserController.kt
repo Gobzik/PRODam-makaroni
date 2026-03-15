@@ -130,7 +130,7 @@ class UserController(
     @PostMapping("/decks")
     @Operation(
         summary = "Создать колоду",
-        description = "Создает новую колоду из 5 карт. Ограничения валидации: name не пустое, cardIds содержит ровно 5 элементов."
+        description = "Создает новую колоду. Ограничения валидации: name не пустое, cardIds содержит от 0 до 5 элементов, чтобы колоду можно было собирать поэтапно."
     )
     @ApiResponses(
         value = [
@@ -160,7 +160,7 @@ class UserController(
     @PutMapping("/decks/{deckId}")
     @Operation(
         summary = "Обновить колоду",
-        description = "Полностью перезаписывает имя и набор карт колоды по deckId."
+        description = "Полностью перезаписывает имя и набор карт колоды по deckId. В cardIds можно передавать от 0 до 5 карт."
     )
     @ApiResponses(
         value = [
@@ -278,7 +278,7 @@ class UserController(
     }
 
     @PostMapping("/players/{playerId}/decks")
-    @Operation(summary = "Создать колоду игрока", description = "Mobile endpoint создания колоды")
+    @Operation(summary = "Создать колоду игрока", description = "Mobile endpoint создания колоды. В cardIds можно передавать от 0 до 5 карт.")
     fun createPlayerDeck(
         @PathVariable playerId: String,
         @Parameter(hidden = true) @RequestAttribute("userId") userId: String,
@@ -291,7 +291,7 @@ class UserController(
     }
 
     @PutMapping("/players/{playerId}/decks/{deckId}")
-    @Operation(summary = "Обновить колоду игрока", description = "Mobile endpoint обновления колоды по numeric deckId")
+    @Operation(summary = "Обновить колоду игрока", description = "Mobile endpoint обновления колоды по numeric deckId. В cardIds можно передавать от 0 до 5 карт.")
     fun updatePlayerDeck(
         @PathVariable playerId: String,
         @PathVariable deckId: Long,
