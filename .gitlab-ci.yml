@@ -248,6 +248,21 @@ deploy:
           'echo "=== Infra containers running ==="' \
           'docker ps --format "table {{.Names}}\t{{.Status}}" 2>&1 || true' \
           '' \
+          'CURRENT_STEP="start_apps_early"' \
+          'echo "=== Starting application containers early (mandatory) ==="' \
+          'set +e' \
+          '  $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml up -d match-service user-service catalog-service 2>&1' \
+          'UP_APPS_EXIT=$?' \
+          'set -e' \
+          'if [ "$UP_APPS_EXIT" != "0" ]; then' \
+          '  echo "ERROR: early app startup failed with code $UP_APPS_EXIT"' \
+          '  $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml ps 2>&1 || true' \
+          '  $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml logs --tail=120 match-service user-service catalog-service 2>&1 || true' \
+          '  exit 1' \
+          'fi' \
+          'echo "=== App containers state right after early up ==="' \
+          '$COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml ps match-service user-service catalog-service 2>&1 || true' \
+          '' \
           'CURRENT_STEP="wait_users_postgres"' \
           'echo "=== Waiting users-postgres readiness for safety SQL ==="' \
           'READY=0' \
@@ -338,10 +353,8 @@ deploy:
           'SERVICES_OK=0' \
           'for i in $(seq 1 24); do' \
           '  RS="$($COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml ps --services --status running 2>/dev/null || true)"' \
-          '  HS="$($COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml ps --services --status healthy 2>/dev/null || true)"' \
-          '  ALL="$RS $HS"' \
-          '  echo "Attempt $i/24 — running: $RS — healthy: $HS"' \
-          '  if echo "$ALL" | grep -qw "match-service" && echo "$ALL" | grep -qw "user-service" && echo "$ALL" | grep -qw "catalog-service"; then' \
+          '  echo "Attempt $i/24 — running: $RS"' \
+          '  if echo "$RS" | grep -qw "match-service" && echo "$RS" | grep -qw "user-service" && echo "$RS" | grep -qw "catalog-service"; then' \
           '    SERVICES_OK=1' \
           '    break' \
           '  fi' \
@@ -349,6 +362,11 @@ deploy:
           'done' \
           'if [ "$SERVICES_OK" != "1" ]; then' \
           '  echo "ERROR: not all services are up after 240s"' \
+          '  RS_FINAL="$($COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml ps --services --status running 2>/dev/null || true)"' \
+          '  echo "Final running services: $RS_FINAL"' \
+          '  echo "$RS_FINAL" | grep -qw "match-service" && echo "match-service: running" || echo "match-service: NOT running"' \
+          '  echo "$RS_FINAL" | grep -qw "user-service" && echo "user-service: running" || echo "user-service: NOT running"' \
+          '  echo "$RS_FINAL" | grep -qw "catalog-service" && echo "catalog-service: running" || echo "catalog-service: NOT running"' \
           '  $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml ps 2>&1 || true' \
           '  $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml logs --tail=120 match-service user-service catalog-service 2>&1 || true' \
           '  exit 1' \
@@ -397,10 +415,8 @@ deploy:
           'SERVICES_OK=0' \
           'for i in $(seq 1 12); do' \
           '  RS="$($COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml ps --services --status running 2>/dev/null || true)"' \
-          '  HS="$($COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml ps --services --status healthy 2>/dev/null || true)"' \
-          '  ALL="$RS $HS"' \
-          '  echo "Post-verify attempt $i/12 — running: $RS — healthy: $HS"' \
-          '  if echo "$ALL" | grep -qw "match-service" && echo "$ALL" | grep -qw "user-service" && echo "$ALL" | grep -qw "catalog-service"; then' \
+          '  echo "Post-verify attempt $i/12 — running: $RS"' \
+          '  if echo "$RS" | grep -qw "match-service" && echo "$RS" | grep -qw "user-service" && echo "$RS" | grep -qw "catalog-service"; then' \
           '    SERVICES_OK=1' \
           '    break' \
           '  fi' \
