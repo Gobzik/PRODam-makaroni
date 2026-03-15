@@ -12,6 +12,7 @@ sealed class MatchEventDTO {
 }
 
 data class MoveDTO(
+    val moveId: String,
     val playerId: String,
     val cardId: String,
     val position: Int,
@@ -20,6 +21,7 @@ data class MoveDTO(
     companion object {
         fun fromDomain(move: Move): MoveDTO {
             return MoveDTO(
+                moveId = move.moveId,
                 playerId = move.playerId,
                 cardId = move.cardId,
                 position = move.position,

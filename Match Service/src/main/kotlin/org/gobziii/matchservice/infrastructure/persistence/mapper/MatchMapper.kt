@@ -21,6 +21,7 @@ class MatchMapper {
             moves = entity.moves.map { toDomain(it) }.toMutableList(),
             result = entity.result,
             startedAt = entity.startedAt,
+            turnDeadlineAt = entity.turnDeadlineAt,
             finishedAt = entity.finishedAt,
             createdAt = entity.createdAt
         )
@@ -37,6 +38,7 @@ class MatchMapper {
             currentTurn = domain.currentTurn,
             result = domain.result,
             startedAt = domain.startedAt,
+            turnDeadlineAt = domain.turnDeadlineAt,
             finishedAt = domain.finishedAt,
             createdAt = domain.createdAt
         )
@@ -45,6 +47,7 @@ class MatchMapper {
             MoveEntity(
                 match = entity,
                 playerId = move.playerId,
+                moveId = move.moveId,
                 cardId = move.cardId,
                 position = move.position,
                 createdAt = move.timestamp,
@@ -56,6 +59,7 @@ class MatchMapper {
 
     private fun toDomain(entity: MoveEntity): Move {
         return Move(
+            moveId = entity.moveId,
             playerId = entity.playerId,
             cardId = entity.cardId,
             position = entity.position,

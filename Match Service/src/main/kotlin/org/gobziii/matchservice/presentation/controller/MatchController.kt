@@ -16,7 +16,7 @@ import org.springframework.http.ResponseEntity
 import org.springframework.messaging.handler.annotation.DestinationVariable
 import org.springframework.messaging.handler.annotation.MessageMapping
 import org.springframework.messaging.handler.annotation.Payload
-import org.springframework.messaging.simp.SimpMessageHeaderAccessor
+import org.springframework.messaging.simp.SimpMessagingTemplate
 import org.springframework.web.bind.annotation.*
 import java.time.Instant
 
@@ -70,15 +70,18 @@ class MatchController(
         }
     }
 
-    @PostMapping("/{matchId}/join")
-    @Operation(summary = "Подключиться к матчу", description = "Используется вторым игроком для входа в найденный матч")
-    fun joinMatch(
-        @PathVariable matchId: String,
-        @RequestBody request: JoinMatchRequestDTO
-    ): ResponseEntity<MatchResponseDTO> {
-        val match = matchUseCase.joinMatch(matchId, request.playerId, request.deckCards)
-        return ResponseEntity.ok(toResponse(match))
+    @DeleteMapping("/matchmaking")
+    @Operation(summary = "Отменить поиск матча", description = "Удаляет игрока из очереди матчмейкинга")
+    fun cancelMatchmaking(@RequestHeader("X-Player-Id") playerId: String): ResponseEntity<CancelMatchmakingResponseDTO> {
+        val canceled = matchUseCase.cancelMatchmaking(playerId)
+        return ResponseEntity.ok(
+            CancelMatchmakingResponseDTO(
+                status = if (canceled) "CANCELED" else "NOT_IN_QUEUE",
+                message = if (canceled) "Matchmaking canceled" else "Player is not in matchmaking queue"
+            )
+        )
     }
+
 
     @PostMapping("/{matchId}/moves")
     @Operation(summary = "Сделать ход", description = "Выполняет ход и возвращает обновленное состояние матча с card-статами в moves")
@@ -87,6 +90,7 @@ class MatchController(
         @RequestBody request: MakeMoveRequestDTO
     ): ResponseEntity<MatchResponseDTO> {
         val move = Move(
+            moveId = request.moveId,
             playerId = request.playerId,
             cardId = request.cardId,
             position = request.position
@@ -146,6 +150,7 @@ class MatchController(
             moves = match.moves.map { MoveDTO.fromDomain(it, cards[it.cardId]) },
             result = match.result,
             startedAt = match.startedAt,
+            turnDeadlineAt = match.turnDeadlineAt,
             finishedAt = match.finishedAt,
             createdAt = match.createdAt
         )
@@ -155,22 +160,29 @@ class MatchController(
 @RestController
 @RequestMapping("/api/v1/ws")
 class WebSocketMatchController(
-    private val matchUseCase: MatchUseCase
+    private val matchUseCase: MatchUseCase,
+    private val messagingTemplate: SimpMessagingTemplate
 ) {
 
     @MessageMapping("/match/{matchId}/move")
     fun handleMove(
         @DestinationVariable matchId: String,
-        @Payload moveDTO: MoveDTO,
-        headerAccessor: SimpMessageHeaderAccessor
+        @Payload moveDTO: MoveDTO
     ) {
         val move = MoveDTO.toDomain(moveDTO)
         matchUseCase.makeMove(matchId, move)
     }
 
     @MessageMapping("/matchmaking/cancel")
-    fun cancelMatchmaking(@Payload playerId: String) {
-        // Отменяем поиск матча
-        // Нужно добавить метод в use case
+    fun cancelMatchmaking(@Payload request: CancelMatchmakingRequestDTO) {
+        val canceled = matchUseCase.cancelMatchmaking(request.playerId)
+        messagingTemplate.convertAndSendToUser(
+            request.playerId,
+            "/queue/matchmaking",
+            CancelMatchmakingResponseDTO(
+                status = if (canceled) "CANCELED" else "NOT_IN_QUEUE",
+                message = if (canceled) "Matchmaking canceled" else "Player is not in matchmaking queue"
+            )
+        )
     }
 }

@@ -6,8 +6,6 @@ import org.gobziii.matchservice.application.port.output.MatchmakingQueue
 import org.gobziii.matchservice.application.port.output.MessagePublisher
 import org.gobziii.matchservice.domain.exception.InvalidMoveException
 import org.gobziii.matchservice.domain.exception.InvalidPlayerException
-import org.gobziii.matchservice.domain.exception.MatchAlreadyStartedException
-import org.gobziii.matchservice.domain.exception.MatchFullException
 import org.gobziii.matchservice.domain.exception.MatchNotFoundException
 import org.gobziii.matchservice.domain.exception.MatchmakingException
 import org.gobziii.matchservice.domain.exception.NotYourTurnException
@@ -21,6 +19,7 @@ import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
+import kotlin.random.Random
 
 @Service
 @Transactional
@@ -30,10 +29,18 @@ class MatchService(
     private val messagePublisher: MessagePublisher
 ) : MatchUseCase {
 
+    companion object {
+        private const val DECK_SIZE = 5
+        private const val BOARD_SIZE = 9
+        private const val TURN_TIMEOUT_SECONDS = 60L
+    }
+
     private val logger = LoggerFactory.getLogger(javaClass)
 
     override fun findMatch(request: MatchmakingRequest): String {
         logger.debug("Player {} searching for match with MMR {}", request.playerId, request.mmr)
+
+        validateDeck(request.deckCards)
 
         val activeMatches = matchRepository.findActiveMatches(request.playerId)
         if (activeMatches.isNotEmpty()) {
@@ -43,6 +50,7 @@ class MatchService(
         val opponent = matchmakingQueue.findOpponent(request)
 
         return if (opponent != null) {
+            matchmakingQueue.removeFromQueue(request.playerId)
             matchmakingQueue.removeFromQueue(opponent.playerId)
             createMatch(request, opponent)
         } else {
@@ -52,37 +60,9 @@ class MatchService(
         }
     }
 
-    override fun joinMatch(
-        matchId: String,
-        playerId: String,
-        deck: List<String>
-    ): Match {
-        logger.debug("Player {} joining match {}", playerId, matchId)
-
-        val match = matchRepository.findById(matchId)
-            ?: throw MatchNotFoundException(matchId)
-
-        if (match.status != MatchStatus.SEARCHING) {
-            throw MatchAlreadyStartedException(matchId)
-        }
-        if (match.player2Id != null) {
-            throw MatchFullException(matchId)
-        }
-
-        val updatedMatch = match.copy(
-            player2Id = playerId,
-            player2Deck = deck,
-            status = MatchStatus.STARTED,
-            currentTurn = match.player1Id, //First player always make first decision
-            startedAt = Instant.now(),
-        )
-
-        val savedMatch = matchRepository.save(updatedMatch)
-
-        messagePublisher.publishMatchFound(matchId, match.player1Id, playerId)
-
-        logger.info("Match {} started between {} and {}", matchId, match.player1Id, playerId)
-        return savedMatch
+    override fun cancelMatchmaking(playerId: String): Boolean {
+        logger.debug("Cancel matchmaking requested by player {}", playerId)
+        return matchmakingQueue.removeFromQueue(playerId)
     }
 
     override fun makeMove(
@@ -94,11 +74,23 @@ class MatchService(
         val match = matchRepository.findById(matchId)
             ?: throw MatchNotFoundException(matchId)
 
+        findMoveById(match, move.playerId, move.moveId)?.let { existingMove ->
+            if (isSameMovePayload(existingMove, move)) {
+                // Idempotent retry: return current state without applying the move twice.
+                return match
+            }
+            throw InvalidMoveException("Duplicate moveId ${move.moveId} with different move payload")
+        }
+
         validateMove(match, move)
+
+        val nextTurn = getNextPlayer(match, move.playerId)
 
         val updatedMatch = match.copy(
             moves = match.moves.toMutableList().apply { add(move) },
-            currentTurn = getNextPlayer(match, move.playerId)
+            currentTurn = nextTurn,
+            status = MatchStatus.IN_PROGRESS,
+            turnDeadlineAt = Instant.now().plusSeconds(TURN_TIMEOUT_SECONDS)
         )
 
         val savedMatch = matchRepository.update(updatedMatch)
@@ -138,6 +130,8 @@ class MatchService(
 
         val updatedMatch = match.copy(
             status = MatchStatus.CANCELED,
+            currentTurn = null,
+            turnDeadlineAt = null,
             finishedAt = Instant.now()
         )
         val savedMatch = matchRepository.update(updatedMatch)
@@ -153,11 +147,20 @@ class MatchService(
         val match = matchRepository.findById(matchId)
             ?: throw MatchNotFoundException(matchId)
 
+        if (match.status == MatchStatus.FINISHED) {
+            return match
+        }
+        if (match.status == MatchStatus.CANCELED) {
+            throw MatchOperationException("Cannot finish canceled match")
+        }
+
         val result = calculateMatchResult(match)
 
         val updatedMatch = match.copy(
             status = MatchStatus.FINISHED,
             result = result,
+            currentTurn = null,
+            turnDeadlineAt = null,
             finishedAt = Instant.now()
         )
         val savedMatch = matchRepository.update(updatedMatch)
@@ -171,14 +174,17 @@ class MatchService(
         request1: MatchmakingRequest,
         request2: MatchmakingRequest
     ): String {
+        val firstTurnPlayer = selectFirstTurnPlayer(request1.playerId, request2.playerId)
+
         val match = Match(
             player1Id = request1.playerId,
             player2Id = request2.playerId,
             player1Deck = request1.deckCards,
             player2Deck = request2.deckCards,
             status = MatchStatus.STARTED,
-            currentTurn = request1.playerId, //First player always make first decision
+            currentTurn = firstTurnPlayer,
             startedAt = Instant.now(),
+            turnDeadlineAt = Instant.now().plusSeconds(TURN_TIMEOUT_SECONDS),
         )
 
         val savedMatch = matchRepository.save(match)
@@ -191,9 +197,38 @@ class MatchService(
         return savedMatch.id
     }
 
+    private fun validateDeck(deck: List<String>) {
+        if (deck.size != DECK_SIZE) {
+            throw MatchmakingException("Deck must contain exactly $DECK_SIZE cards")
+        }
+        if (deck.toSet().size != deck.size) {
+            throw MatchmakingException("Deck must not contain duplicate cards")
+        }
+    }
+
+    private fun selectFirstTurnPlayer(player1Id: String, player2Id: String): String {
+        return if (Random.nextBoolean()) player1Id else player2Id
+    }
+
     private fun validateMove(match: Match, move: Move) {
         if (match.status != MatchStatus.STARTED && match.status != MatchStatus.IN_PROGRESS) {
             throw InvalidMoveException("Match is not in progress")
+        }
+
+        if (match.player2Id == null || match.player2Deck == null) {
+            throw InvalidMoveException("Match does not have both players")
+        }
+
+        if (move.moveId.isBlank()) {
+            throw InvalidMoveException("moveId must not be blank")
+        }
+
+        if (move.position !in 0 until BOARD_SIZE) {
+            throw InvalidMoveException("Position ${move.position} is out of board range 0..${BOARD_SIZE - 1}")
+        }
+
+        if (match.moves.size >= BOARD_SIZE) {
+            throw InvalidMoveException("Board is already full")
         }
 
         if (move.playerId != match.currentTurn) {
@@ -202,7 +237,7 @@ class MatchService(
 
         val playerDeck = when (move.playerId) {
             match.player1Id -> match.player1Deck
-            match.player2Id -> match.player2Deck ?: throw InvalidPlayerException("Player 2 has no deck")
+            match.player2Id -> requireNotNull(match.player2Deck) { "Player 2 has no deck" }
             else -> throw InvalidPlayerException("Player not in this match")
         }
 
@@ -211,6 +246,11 @@ class MatchService(
         }
 
         validateGameRules(match, move)
+
+        val playerMoves = match.moves.count { it.playerId == move.playerId }
+        if (playerMoves >= DECK_SIZE) {
+            throw InvalidMoveException("Player has no cards left to play")
+        }
     }
 
     private fun validateGameRules(match: Match, move: Move) {
@@ -228,6 +268,78 @@ class MatchService(
         }
     }
 
+    override fun processExpiredTurns() {
+        val now = Instant.now()
+        val activeMatches = (matchRepository.findByStatus(MatchStatus.STARTED) +
+            matchRepository.findByStatus(MatchStatus.IN_PROGRESS))
+            .distinctBy { it.id }
+
+        activeMatches
+            .filter { it.turnDeadlineAt != null && !it.turnDeadlineAt.isAfter(now) }
+            .forEach { handleTurnTimeout(it.id, now) }
+    }
+
+    override fun handlePlayerConnected(playerId: String) {
+        logger.debug("Player {} connected", playerId)
+    }
+
+    override fun handlePlayerDisconnected(playerId: String) {
+        logger.info("Player {} disconnected", playerId)
+
+        val now = Instant.now()
+        val activeMatches = matchRepository.findActiveMatches(playerId)
+        activeMatches
+            .filter { it.currentTurn == playerId }
+            .forEach { match ->
+                if (match.turnDeadlineAt == null) {
+                    val updated = match.copy(turnDeadlineAt = now.plusSeconds(TURN_TIMEOUT_SECONDS))
+                    matchRepository.update(updated)
+                }
+            }
+    }
+
+    private fun handleTurnTimeout(matchId: String, now: Instant) {
+        val current = matchRepository.findById(matchId) ?: return
+        if (current.status != MatchStatus.STARTED && current.status != MatchStatus.IN_PROGRESS) {
+            return
+        }
+
+        val deadline = current.turnDeadlineAt ?: return
+        if (deadline.isAfter(now)) {
+            return
+        }
+
+        val loserId = current.currentTurn ?: return
+        val winnerId = getNextPlayer(current, loserId)
+        val timeoutResult = when (winnerId) {
+            current.player1Id -> MatchResult.PLAYER1_WIN
+            current.player2Id -> MatchResult.PLAYER2_WIN
+            else -> MatchResult.DRAW
+        }
+
+        val finishedMatch = current.copy(
+            status = MatchStatus.FINISHED,
+            result = timeoutResult,
+            currentTurn = null,
+            turnDeadlineAt = null,
+            finishedAt = now
+        )
+
+        matchRepository.update(finishedMatch)
+        messagePublisher.publishMatchFinished(matchId, timeoutResult)
+        logger.info("Match {} finished by timeout, loser={}, winner={}", matchId, loserId, winnerId)
+    }
+
+    private fun findMoveById(match: Match, playerId: String, moveId: String): Move? {
+        return match.moves.firstOrNull { it.playerId == playerId && it.moveId == moveId }
+    }
+
+    private fun isSameMovePayload(existingMove: Move, newMove: Move): Boolean {
+        return existingMove.playerId == newMove.playerId &&
+            existingMove.cardId == newMove.cardId &&
+            existingMove.position == newMove.position
+    }
+
     private fun getNextPlayer(match: Match, currentPlayerId: String): String {
         return if (currentPlayerId == match.player1Id) {
             match.player2Id ?: match.player1Id
@@ -237,20 +349,18 @@ class MatchService(
     }
 
     private fun isMatchFinished(match: Match): Boolean {
-        // Simple rule: match is finished when both players have played all their cards
-        val p1Moves = match.moves.count { it.playerId == match.player1Id }
-        val p2Moves = match.moves.count { it.playerId == match.player2Id }
-        
-        // Assuming deck size is the limit.
-        val p1DeckSize = match.player1Deck.size
-        val p2DeckSize = match.player2Deck?.size ?: 0
-        
-        return p1Moves >= p1DeckSize && p2Moves >= p2DeckSize
+        // Base Triple Triad board is 3x3, so match ends when all 9 cells are occupied.
+        return match.moves.size >= BOARD_SIZE
     }
 
     private fun calculateMatchResult(match: Match): MatchResult {
-        // Random winner for now as logic is unknown
-        // Or "DRAW" if moves equal?
-        return MatchResult.DRAW
+        val player1Cells = match.moves.count { it.playerId == match.player1Id }
+        val player2Cells = match.moves.count { it.playerId == match.player2Id }
+
+        return when {
+            player1Cells > player2Cells -> MatchResult.PLAYER1_WIN
+            player2Cells > player1Cells -> MatchResult.PLAYER2_WIN
+            else -> MatchResult.DRAW
+        }
     }
 }

@@ -44,6 +44,9 @@ class MatchEntity(
     @Column(name = "started_at")
     var startedAt: Instant?,
 
+    @Column(name = "turn_deadline_at")
+    var turnDeadlineAt: Instant?,
+
     @Column(name = "finished_at")
     var finishedAt: Instant?,
 

@@ -63,6 +63,13 @@ class GlobalExceptionHandler {
             .body(ErrorResponse(ex.message, "MATCHMAKING_ERROR"))
     }
 
+    @ExceptionHandler(MatchOperationException::class)
+    fun handleMatchOperation(ex: MatchOperationException): ResponseEntity<ErrorResponse> {
+        return ResponseEntity
+            .status(HttpStatus.BAD_REQUEST)
+            .body(ErrorResponse(ex.message, "MATCH_OPERATION_ERROR"))
+    }
+
     @ExceptionHandler(NoResourceFoundException::class)
     fun handleNoResource(ex: NoResourceFoundException): ResponseEntity<ErrorResponse> {
         return ResponseEntity
