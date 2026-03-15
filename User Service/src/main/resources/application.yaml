@@ -58,9 +58,5 @@ users:
     jwt-secret: "replace-this-with-at-least-32-characters-secret"
     access-ttl-seconds: 900
     refresh-ttl-seconds: 604800
-    otp-ttl-seconds: 180
-    otp-attempts: 5
-    otp-requests-per-phone-per-hour: 5
-    otp-requests-per-ip-per-hour: 20
-    return-debug-otp: true
+    password-min-length: 8
     internal-audit-token: "local-internal-token"

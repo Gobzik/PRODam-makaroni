@@ -7,11 +7,7 @@ data class AuthProperties(
     val jwtSecret: String,
     val accessTtlSeconds: Long = 900,
     val refreshTtlSeconds: Long = 604800,
-    val otpTtlSeconds: Long = 180,
-    val otpAttempts: Int = 5,
-    val otpRequestsPerPhonePerHour: Int = 5,
-    val otpRequestsPerIpPerHour: Int = 20,
-    val returnDebugOtp: Boolean = true,
+    val passwordMinLength: Int = 8,
     val internalAuditToken: String = "change-me"
 )
 

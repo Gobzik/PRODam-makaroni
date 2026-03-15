@@ -16,11 +16,11 @@ class JwtService(
 ) {
     private val key = Keys.hmacShaKeyFor(authProperties.jwtSecret.toByteArray(StandardCharsets.UTF_8))
 
-    fun issueAccessToken(userId: String, phone: String): Pair<String, Instant> {
+    fun issueAccessToken(userId: String, email: String): Pair<String, Instant> {
         val expiresAt = Instant.now().plusSeconds(authProperties.accessTtlSeconds)
         val token = Jwts.builder()
             .subject(userId)
-            .claim("phone", phone)
+            .claim("email", email)
             .issuedAt(Date())
             .expiration(Date.from(expiresAt))
             .signWith(key)

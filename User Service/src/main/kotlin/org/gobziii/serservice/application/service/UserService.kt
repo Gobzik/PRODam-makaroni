@@ -43,7 +43,7 @@ class UserService(
 ) {
     fun getProfile(userId: String): ProfileResponse {
         val user = userRepository.findById(userId).orElseThrow { NotFoundException("User not found") }
-        return ProfileResponse(user.id, user.phoneE164, user.displayName, user.avatarUrl, user.status)
+        return ProfileResponse(user.id, user.email, user.displayName, user.avatarUrl, user.status)
     }
 
     fun updateProfile(userId: String, requestId: String, request: UpdateProfileRequest): ProfileResponse {

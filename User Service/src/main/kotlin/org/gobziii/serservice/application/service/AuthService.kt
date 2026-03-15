@@ -1,13 +1,9 @@
 package org.gobziii.serservice.application.service
 
-import org.gobziii.serservice.application.port.output.OtpStore
-import org.gobziii.serservice.application.port.output.RateLimitStore
 import org.gobziii.serservice.config.AuthProperties
 import org.gobziii.serservice.domain.exception.ForbiddenException
-import org.gobziii.serservice.domain.exception.NotFoundException
-import org.gobziii.serservice.domain.exception.TooManyRequestsException
 import org.gobziii.serservice.domain.exception.UnauthorizedException
-import org.gobziii.serservice.domain.model.OtpSession
+import org.gobziii.serservice.domain.exception.ValidationException
 import org.gobziii.serservice.domain.model.TokenPair
 import org.gobziii.serservice.domain.model.UserStatus
 import org.gobziii.serservice.infrastructure.persistence.entity.CardOwnershipEntity
@@ -21,12 +17,12 @@ import org.gobziii.serservice.infrastructure.persistence.repository.PlayerProgre
 import org.gobziii.serservice.infrastructure.persistence.repository.RefreshTokenJpaRepository
 import org.gobziii.serservice.infrastructure.persistence.repository.UserJpaRepository
 import org.gobziii.serservice.infrastructure.service.JwtService
-import org.gobziii.serservice.presentation.dto.RequestOtpResponse
+import org.gobziii.serservice.presentation.dto.LoginRequest
+import org.gobziii.serservice.presentation.dto.RegisterRequest
 import org.gobziii.serservice.presentation.dto.TokenResponse
-import org.slf4j.LoggerFactory
+import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
-import java.security.SecureRandom
 import java.time.Instant
 import java.util.UUID
 
@@ -38,90 +34,52 @@ class AuthService(
     private val cardOwnershipRepository: CardOwnershipJpaRepository,
     private val deckRepository: DeckJpaRepository,
     private val refreshTokenRepository: RefreshTokenJpaRepository,
-    private val otpStore: OtpStore,
-    private val rateLimitStore: RateLimitStore,
     private val jwtService: JwtService,
     private val auditService: AuditService,
-    private val authProperties: AuthProperties
+    private val authProperties: AuthProperties,
+    private val passwordEncoder: PasswordEncoder
 ) {
-    private val logger = LoggerFactory.getLogger(javaClass)
-    private val random = SecureRandom()
-
-    fun requestOtp(phoneRaw: String, deviceId: String?, ip: String, requestId: String): RequestOtpResponse {
-        val phone = normalizePhone(phoneRaw)
-
-        val phoneWindowCount = rateLimitStore.increment("otp:limit:phone:$phone", 3600)
-        if (phoneWindowCount > authProperties.otpRequestsPerPhonePerHour) {
-            throw TooManyRequestsException("OTP limit exceeded for phone")
+    fun register(request: RegisterRequest, requestId: String): TokenResponse {
+        val email = normalizeEmail(request.email)
+        val rawPassword = request.password ?: throw ValidationException("Password is required")
+        if (userRepository.existsByEmailIgnoreCase(email)) {
+            throw ValidationException("Email is already registered")
         }
+        validatePassword(rawPassword)
 
-        val ipWindowCount = rateLimitStore.increment("otp:limit:ip:$ip", 3600)
-        if (ipWindowCount > authProperties.otpRequestsPerIpPerHour) {
-            throw TooManyRequestsException("OTP limit exceeded for ip")
-        }
-
-        val otp = (100000 + random.nextInt(900000)).toString()
-        val session = OtpSession(
-            sessionId = UUID.randomUUID().toString(),
-            phone = phone,
-            otpHash = sha256(otp),
-            expiresAt = Instant.now().plusSeconds(authProperties.otpTtlSeconds),
-            attemptsLeft = authProperties.otpAttempts
+        val user = userRepository.save(
+            UserEntity(
+                email = email,
+                passwordHash = passwordEncoder.encode(rawPassword!!) ?: throw ValidationException("Failed to encode password"),
+                status = UserStatus.ACTIVE,
+                displayName = request.displayName?.trim()?.ifBlank { null } ?: defaultDisplayName(email)
+            )
         )
+        provisionStarterData(user.id)
 
-        otpStore.save(session, authProperties.otpTtlSeconds)
-        auditService.write(null, requestId, "AUTH_OTP_REQUESTED", mapOf("phone" to phone, "deviceId" to deviceId, "ip" to ip))
-
-        logger.info("OTP requested for phone {}", phone)
-        return RequestOtpResponse(
-            otpSessionId = session.sessionId,
-            expiresAt = session.expiresAt,
-            debugOtpCode = otp.takeIf { authProperties.returnDebugOtp }
-        )
+        val tokenPair = issueTokenPair(user.id, user.email)
+        auditService.write(user.id, requestId, "AUTH_REGISTERED", mapOf("userId" to user.id, "email" to user.email))
+        return tokenResponse(tokenPair)
     }
 
-    fun verifyOtp(sessionId: String, phoneRaw: String, otpCode: String, requestId: String): TokenResponse {
-        val phone = normalizePhone(phoneRaw)
-        val session = otpStore.find(sessionId) ?: throw NotFoundException("OTP session not found or expired")
-
-        if (session.phone != phone) {
-            throw UnauthorizedException("Phone does not match OTP session")
-        }
-        if (session.expiresAt.isBefore(Instant.now())) {
-            otpStore.delete(sessionId)
-            throw UnauthorizedException("OTP expired")
-        }
-
-        if (session.otpHash != sha256(otpCode)) {
-            val attemptsLeft = session.attemptsLeft - 1
-            if (attemptsLeft <= 0) {
-                otpStore.delete(sessionId)
-            } else {
-                otpStore.save(session.copy(attemptsLeft = attemptsLeft), authProperties.otpTtlSeconds)
-            }
-            throw UnauthorizedException("Invalid OTP code")
-        }
-
-        otpStore.delete(sessionId)
-
-        val user = upsertVerifiedUser(phone)
+    fun login(request: LoginRequest, requestId: String): TokenResponse {
+        val email = normalizeEmail(request.email)
+        val rawPassword = request.password ?: throw UnauthorizedException("Invalid email or password")
+        val user = userRepository.findByEmailIgnoreCase(email)
+            .orElseThrow { UnauthorizedException("Invalid email or password") }
         if (user.status == UserStatus.BLOCKED) {
             throw ForbiddenException("User is blocked")
+        }
+        if (!passwordMatches(rawPassword, user.passwordHash)) {
+            throw UnauthorizedException("Invalid email or password")
         }
 
         user.lastLoginAt = Instant.now()
         userRepository.save(user)
 
-        val tokenPair = issueTokenPair(user.id, user.phoneE164)
-        auditService.write(user.id, requestId, "AUTH_OTP_VERIFIED", mapOf("userId" to user.id, "phone" to user.phoneE164))
-
-        return TokenResponse(
-            accessToken = tokenPair.accessToken,
-            refreshToken = tokenPair.refreshToken,
-            accessTokenExpiresAt = tokenPair.accessTokenExpiresAt,
-            refreshTokenExpiresAt = tokenPair.refreshTokenExpiresAt,
-            userId = tokenPair.userId
-        )
+        val tokenPair = issueTokenPair(user.id, user.email)
+        auditService.write(user.id, requestId, "AUTH_LOGIN_SUCCESS", mapOf("userId" to user.id, "email" to user.email))
+        return tokenResponse(tokenPair)
     }
 
     fun refresh(refreshToken: String, requestId: String): TokenResponse {
@@ -139,54 +97,29 @@ class AuthService(
         val user = userRepository.findById(stored.userId)
             .orElseThrow { UnauthorizedException("User for token is not found") }
 
-        val tokenPair = issueTokenPair(user.id, user.phoneE164)
+        val tokenPair = issueTokenPair(user.id, user.email)
         auditService.write(user.id, requestId, "AUTH_TOKEN_REFRESHED", mapOf("userId" to user.id))
-
-        return TokenResponse(
-            accessToken = tokenPair.accessToken,
-            refreshToken = tokenPair.refreshToken,
-            accessTokenExpiresAt = tokenPair.accessTokenExpiresAt,
-            refreshTokenExpiresAt = tokenPair.refreshTokenExpiresAt,
-            userId = tokenPair.userId
-        )
+        return tokenResponse(tokenPair)
     }
 
-    private fun upsertVerifiedUser(phone: String): UserEntity {
-        val existing = userRepository.findByPhoneE164(phone).orElse(null)
-        if (existing != null) {
-            if (existing.status == UserStatus.PENDING_VERIFICATION) {
-                existing.status = UserStatus.ACTIVE
-            }
-            return existing
-        }
-
-        val user = userRepository.save(
-            UserEntity(
-                phoneE164 = phone,
-                status = UserStatus.ACTIVE,
-                displayName = "Player-${phone.takeLast(4)}"
-            )
-        )
-
-        progressRepository.save(PlayerProgressEntity(userId = user.id))
+    private fun provisionStarterData(userId: String) {
+        progressRepository.save(PlayerProgressEntity(userId = userId))
 
         val starterCards = listOf("CARD_001", "CARD_002", "CARD_003", "CARD_004", "CARD_005")
-        cardOwnershipRepository.saveAll(starterCards.map { CardOwnershipEntity(userId = user.id, cardId = it, quantity = 1) })
+        cardOwnershipRepository.saveAll(starterCards.map { CardOwnershipEntity(userId = userId, cardId = it, quantity = 1) })
 
         deckRepository.save(
             DeckEntity(
-                userId = user.id,
+                userId = userId,
                 name = "Starter Deck",
                 cardIds = starterCards.joinToString(","),
                 isActive = true
             )
         )
-
-        return user
     }
 
-    private fun issueTokenPair(userId: String, phone: String): TokenPair {
-        val (accessToken, accessExpiresAt) = jwtService.issueAccessToken(userId, phone)
+    private fun issueTokenPair(userId: String, email: String): TokenPair {
+        val (accessToken, accessExpiresAt) = jwtService.issueAccessToken(userId, email)
         val refreshToken = UUID.randomUUID().toString() + UUID.randomUUID().toString()
         val refreshExpiresAt = Instant.now().plusSeconds(authProperties.refreshTtlSeconds)
 
@@ -205,6 +138,36 @@ class AuthService(
             refreshTokenExpiresAt = refreshExpiresAt,
             userId = userId
         )
+    }
+
+    private fun tokenResponse(tokenPair: TokenPair): TokenResponse {
+        return TokenResponse(
+            accessToken = tokenPair.accessToken,
+            refreshToken = tokenPair.refreshToken,
+            accessTokenExpiresAt = tokenPair.accessTokenExpiresAt,
+            refreshTokenExpiresAt = tokenPair.refreshTokenExpiresAt,
+            userId = tokenPair.userId
+        )
+    }
+
+    private fun defaultDisplayName(email: String): String {
+        val raw = email.substringBefore("@").trim()
+        return if (raw.length >= 2) raw.take(32) else "Player-${UUID.randomUUID().toString().take(8)}"
+    }
+
+    private fun validatePassword(password: String) {
+        if (password.length < authProperties.passwordMinLength) {
+            throw ValidationException("Password must be at least ${authProperties.passwordMinLength} characters")
+        }
+        val hasLetter = password.any { it.isLetter() }
+        val hasDigit = password.any { it.isDigit() }
+        if (!hasLetter || !hasDigit) {
+            throw ValidationException("Password must contain letters and digits")
+        }
+    }
+
+    private fun passwordMatches(rawPassword: String, encodedPassword: String): Boolean {
+        return runCatching { passwordEncoder.matches(rawPassword, encodedPassword) }.getOrDefault(false)
     }
 }
 

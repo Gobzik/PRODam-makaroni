@@ -14,7 +14,7 @@ import org.springframework.context.annotation.Configuration
     info = Info(
         title = "User Service API",
         version = "v1",
-        description = "API для мобильного клиента: OTP-авторизация, профиль, колоды, прогресс и коллекция карт.",
+        description = "API для мобильного клиента: регистрация и вход по email, профиль, колоды, прогресс и коллекция карт.",
         contact = Contact(name = "Backend Team")
     ),
     servers = [

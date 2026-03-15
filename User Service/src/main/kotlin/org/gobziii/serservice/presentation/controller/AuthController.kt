@@ -1,6 +1,5 @@
 package org.gobziii.serservice.presentation.controller
 
-import jakarta.servlet.http.HttpServletRequest
 import jakarta.validation.Valid
 import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.Parameter
@@ -12,11 +11,11 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses
 import io.swagger.v3.oas.annotations.tags.Tag
 import org.gobziii.serservice.application.service.AuthService
 import org.gobziii.serservice.presentation.dto.ErrorResponse
+import org.gobziii.serservice.presentation.dto.LoginRequest
 import org.gobziii.serservice.presentation.dto.RefreshTokenRequest
-import org.gobziii.serservice.presentation.dto.RequestOtpRequest
-import org.gobziii.serservice.presentation.dto.RequestOtpResponse
+import org.gobziii.serservice.presentation.dto.RegisterRequest
 import org.gobziii.serservice.presentation.dto.TokenResponse
-import org.gobziii.serservice.presentation.dto.VerifyOtpRequest
+import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
@@ -27,92 +26,79 @@ import java.util.UUID
 
 @RestController
 @RequestMapping("/api/v1/auth")
-@Tag(name = "Auth", description = "Аутентификация по OTP и обновление токенов")
+@Tag(name = "Auth", description = "Регистрация, вход по email и обновление токенов")
 class AuthController(
     private val authService: AuthService
 ) {
 
-    @PostMapping("/otp/request")
+    @PostMapping("/register")
     @Operation(
-        summary = "Запросить OTP-код",
-        description = "Создает OTP-сессию для номера телефона. Мобильный клиент сохраняет otpSessionId и затем вызывает /api/v1/auth/otp/verify."
+        summary = "Регистрация пользователя",
+        description = "Создает нового пользователя по email и паролю, после чего выдает access/refresh токены."
     )
     @ApiResponses(
         value = [
             ApiResponse(
-                responseCode = "200",
-                description = "OTP-сессия создана",
-                content = [Content(schema = Schema(implementation = RequestOtpResponse::class))]
+                responseCode = "201",
+                description = "Пользователь зарегистрирован",
+                content = [Content(schema = Schema(implementation = TokenResponse::class))]
             ),
             ApiResponse(
                 responseCode = "400",
-                description = "Невалидный номер телефона или тело запроса",
-                content = [Content(schema = Schema(implementation = ErrorResponse::class))]
-            ),
-            ApiResponse(
-                responseCode = "429",
-                description = "Превышен лимит запросов OTP",
+                description = "Ошибка валидации email/пароля",
                 content = [Content(schema = Schema(implementation = ErrorResponse::class))]
             )
         ]
     )
-    fun requestOtp(
+    fun register(
         @io.swagger.v3.oas.annotations.parameters.RequestBody(
             required = true,
-            description = "Телефон и optional deviceId",
+            description = "Email, пароль и опционально displayName",
             content = [Content(
-                schema = Schema(implementation = RequestOtpRequest::class),
-                examples = [ExampleObject(value = "{\"phone\":\"+79991234567\",\"deviceId\":\"ios-iphone15pro-7f3d4c\"}")]
+                schema = Schema(implementation = RegisterRequest::class),
+                examples = [ExampleObject(value = "{\"email\":\"makar@example.com\",\"password\":\"StrongPass123\",\"displayName\":\"Makar\"}")]
             )]
         )
-        @Valid @RequestBody request: RequestOtpRequest,
-        @Parameter(hidden = true)
-        httpRequest: HttpServletRequest,
+        @Valid @RequestBody request: RegisterRequest,
         @Parameter(
             description = "Корреляционный ID запроса. Если не передан, сервер сгенерирует автоматически",
             example = "9cdf8930-02b1-4d36-a1c1-8cb68f1059dd"
         )
         @RequestHeader(name = "X-Request-Id", required = false) requestIdHeader: String?
-    ): ResponseEntity<RequestOtpResponse> {
+    ): ResponseEntity<TokenResponse> {
         val requestId = requestIdHeader ?: UUID.randomUUID().toString()
-        val ip = httpRequest.getHeader("X-Forwarded-For")?.split(",")?.firstOrNull()?.trim() ?: httpRequest.remoteAddr
-        return ResponseEntity.ok(authService.requestOtp(request.phone, request.deviceId, ip, requestId))
+        return ResponseEntity.status(HttpStatus.CREATED).body(authService.register(request, requestId))
     }
 
-    @PostMapping("/otp/verify")
+    @PostMapping("/login")
     @Operation(
-        summary = "Подтвердить OTP и получить токены",
-        description = "Проверяет OTP-код и выдает accessToken/refreshToken для дальнейшей авторизации мобильного клиента."
+        summary = "Вход пользователя",
+        description = "Проверяет email и пароль, выдает новую пару access/refresh токенов."
     )
     @ApiResponses(
         value = [
             ApiResponse(
                 responseCode = "200",
-                description = "OTP подтвержден, токены выданы",
+                description = "Вход выполнен",
                 content = [Content(schema = Schema(implementation = TokenResponse::class))]
             ),
             ApiResponse(
-                responseCode = "400",
-                description = "Невалидный/просроченный OTP или неверные входные данные",
-                content = [Content(schema = Schema(implementation = ErrorResponse::class))]
-            ),
-            ApiResponse(
-                responseCode = "429",
-                description = "Превышены попытки проверки OTP",
+                responseCode = "401",
+                description = "Неверный email или пароль",
                 content = [Content(schema = Schema(implementation = ErrorResponse::class))]
             )
         ]
     )
-    fun verifyOtp(
+    fun login(
         @io.swagger.v3.oas.annotations.parameters.RequestBody(
             required = true,
-            description = "otpSessionId, телефон и шестизначный OTP",
+            description = "Email и пароль",
             content = [Content(
-                schema = Schema(implementation = VerifyOtpRequest::class),
-                examples = [ExampleObject(value = "{\"otpSessionId\":\"otp_9f9ca3f6d7\",\"phone\":\"+79991234567\",\"otpCode\":\"123456\"}")]
+                schema = Schema(implementation = LoginRequest::class),
+                examples = [ExampleObject(value = "{\"email\":\"makar@example.com\",\"password\":\"StrongPass123\"}")]
             )]
         )
-        @Valid @RequestBody request: VerifyOtpRequest,
+        @Valid @RequestBody request: LoginRequest,
         @Parameter(
             description = "Корреляционный ID запроса",
             example = "9cdf8930-02b1-4d36-a1c1-8cb68f1059dd"
@@ -120,7 +106,7 @@ class AuthController(
         @RequestHeader(name = "X-Request-Id", required = false) requestIdHeader: String?
     ): ResponseEntity<TokenResponse> {
         val requestId = requestIdHeader ?: UUID.randomUUID().toString()
-        return ResponseEntity.ok(authService.verifyOtp(request.otpSessionId, request.phone, request.otpCode, requestId))
+        return ResponseEntity.ok(authService.login(request, requestId))
     }
 
     @PostMapping("/token/refresh")

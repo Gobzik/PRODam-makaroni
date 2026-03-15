@@ -10,8 +10,8 @@ import java.time.Instant
 data class ProfileResponse(
     @field:Schema(description = "ID пользователя", example = "7dc8f5da-0e4f-4c80-8773-53de4ad2f8d2")
     val userId: String,
-    @field:Schema(description = "Телефон пользователя в формате E.164", example = "+79991234567")
-    val phone: String,
+    @field:Schema(description = "Email пользователя", example = "makar@example.com")
+    val email: String,
     @field:Schema(description = "Отображаемое имя", example = "Makar")
     val displayName: String,
     @field:Schema(description = "URL аватара", nullable = true, example = "https://cdn.example.com/avatar/7dc8.png")

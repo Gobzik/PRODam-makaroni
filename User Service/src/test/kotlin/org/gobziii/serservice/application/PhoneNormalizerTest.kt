@@ -1,21 +1,21 @@
 package org.gobziii.serservice.application
 
-import org.gobziii.serservice.application.service.normalizePhone
+import org.gobziii.serservice.application.service.normalizeEmail
 import org.gobziii.serservice.domain.exception.ValidationException
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 
-class PhoneNormalizerTest {
+class EmailNormalizerTest {
 
     @Test
-    fun `normalizes phone by adding plus`() {
-        assertEquals("+79991234567", normalizePhone("79991234567"))
+    fun `normalizes email to lowercase and trims spaces`() {
+        assertEquals("makar@example.com", normalizeEmail("  Makar@Example.COM "))
     }
 
     @Test
-    fun `throws on invalid phone`() {
-        assertThrows<ValidationException> { normalizePhone("123") }
+    fun `throws on invalid email`() {
+        assertThrows<ValidationException> { normalizeEmail("not-an-email") }
     }
 }
 
