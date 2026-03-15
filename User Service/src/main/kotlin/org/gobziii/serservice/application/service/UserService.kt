@@ -18,7 +18,7 @@ import org.gobziii.serservice.presentation.dto.PlayerCardResponse
 import org.gobziii.serservice.presentation.dto.PlayerDeckResponse
 import org.gobziii.serservice.presentation.dto.PlayerProfileResponse
 import org.gobziii.serservice.presentation.dto.PlayerProgressDetailedResponse
-import org.gobziii.serservice.presentation.dto.CardOwnershipResponse
+import org.gobziii.serservice.presentation.dto.UserCardCatalogResponse
 import org.gobziii.serservice.presentation.dto.DeckResponse
 import org.gobziii.serservice.presentation.dto.ProfileResponse
 import org.gobziii.serservice.presentation.dto.ProgressResponse
@@ -58,8 +58,35 @@ class UserService(
         return getProfile(userId)
     }
 
-    fun getCards(userId: String): List<CardOwnershipResponse> {
-        return cardsRepository.findByUserId(userId).map { CardOwnershipResponse(it.cardId, it.quantity) }
+    fun getCards(userId: String): List<UserCardCatalogResponse> {
+        val owned = cardsRepository.findByUserId(userId)
+            .filter { it.quantity > 0 }
+            .associate { it.cardId to it.quantity }
+
+        if (owned.isEmpty()) {
+            return emptyList()
+        }
+
+        val catalogCards = catalogClient.fetchCards(500)
+        if (catalogCards.isNotEmpty()) {
+            return catalogCards
+                .filter { owned.containsKey(it.id) }
+                .map { it.toUserCardCatalog() }
+        }
+
+        // Fallback, чтобы не терять коллекцию пользователя при временной недоступности каталога.
+        return owned.keys.sorted().map { cardId ->
+            UserCardCatalogResponse(
+                id = cardId,
+                name = cardId,
+                rarity = "COMMON",
+                topPower = 0,
+                rightPower = 0,
+                bottomPower = 0,
+                leftPower = 0,
+                artworkUrl = null
+            )
+        }
     }
 
     fun getProgress(userId: String): ProgressResponse {
@@ -271,6 +298,19 @@ class UserService(
             right = rightPower,
             rarity = rarity,
             isLocked = isLocked
+        )
+    }
+
+    private fun CatalogCardDto.toUserCardCatalog(): UserCardCatalogResponse {
+        return UserCardCatalogResponse(
+            id = id,
+            name = name,
+            rarity = rarity,
+            topPower = topPower,
+            rightPower = rightPower,
+            bottomPower = bottomPower,
+            leftPower = leftPower,
+            artworkUrl = artworkUrl
         )
     }
 

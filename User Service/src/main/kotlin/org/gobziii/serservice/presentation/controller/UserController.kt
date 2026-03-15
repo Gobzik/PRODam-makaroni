@@ -11,7 +11,7 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses
 import io.swagger.v3.oas.annotations.security.SecurityRequirement
 import io.swagger.v3.oas.annotations.tags.Tag
 import org.gobziii.serservice.application.service.UserService
-import org.gobziii.serservice.presentation.dto.CardOwnershipResponse
+import org.gobziii.serservice.presentation.dto.UserCardCatalogResponse
 import org.gobziii.serservice.presentation.dto.DeckResponse
 import org.gobziii.serservice.presentation.dto.ErrorResponse
 import org.gobziii.serservice.presentation.dto.AddFriendRequest
@@ -85,15 +85,15 @@ class UserController(
     @GetMapping("/cards")
     @Operation(
         summary = "Получить коллекцию карт пользователя",
-        description = "Возвращает список карт и количество копий по каждой карте."
+        description = "Возвращает карты пользователя в формате каталога (id, name, rarity, power, artworkUrl)."
     )
     @ApiResponses(
         value = [
-            ApiResponse(responseCode = "200", description = "Коллекция получена", content = [Content(schema = Schema(implementation = CardOwnershipResponse::class))]),
+            ApiResponse(responseCode = "200", description = "Коллекция получена", content = [Content(schema = Schema(implementation = UserCardCatalogResponse::class))]),
             ApiResponse(responseCode = "401", description = "Проблема с access token", content = [Content(schema = Schema(implementation = ErrorResponse::class))])
         ]
     )
-    fun getCards(@Parameter(hidden = true) @RequestAttribute("userId") userId: String): ResponseEntity<List<CardOwnershipResponse>> {
+    fun getCards(@Parameter(hidden = true) @RequestAttribute("userId") userId: String): ResponseEntity<List<UserCardCatalogResponse>> {
         return ResponseEntity.ok(userService.getCards(userId))
     }
 

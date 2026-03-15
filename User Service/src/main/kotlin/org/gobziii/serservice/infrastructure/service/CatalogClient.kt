@@ -41,7 +41,8 @@ data class CatalogCardDto(
     val topPower: Int,
     val rightPower: Int,
     val bottomPower: Int,
-    val leftPower: Int
+    val leftPower: Int,
+    val artworkUrl: String?
 )
 
 

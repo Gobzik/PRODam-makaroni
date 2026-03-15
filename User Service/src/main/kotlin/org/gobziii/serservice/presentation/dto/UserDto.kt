@@ -52,12 +52,24 @@ data class UpsertDeckRequest(
     val cardIds: List<String>
 )
 
-@Schema(description = "Информация о владении конкретной картой")
-data class CardOwnershipResponse(
-    @field:Schema(description = "ID карты", example = "card_001")
-    val cardId: String,
-    @field:Schema(description = "Количество копий", example = "2")
-    val quantity: Int
+@Schema(description = "Карта пользователя в формате каталога")
+data class UserCardCatalogResponse(
+    @field:Schema(description = "ID карты", example = "CARD_001")
+    val id: String,
+    @field:Schema(description = "Название карты", example = "City Sprinter")
+    val name: String,
+    @field:Schema(description = "Редкость", example = "COMMON")
+    val rarity: String,
+    @field:Schema(description = "Сила сверху", example = "5")
+    val topPower: Int,
+    @field:Schema(description = "Сила справа", example = "6")
+    val rightPower: Int,
+    @field:Schema(description = "Сила снизу", example = "3")
+    val bottomPower: Int,
+    @field:Schema(description = "Сила слева", example = "4")
+    val leftPower: Int,
+    @field:Schema(description = "URL арта", nullable = true, example = "https://cdn.example.com/cards/card_001.png")
+    val artworkUrl: String?
 )
 
 @Schema(description = "Прогресс пользователя")
