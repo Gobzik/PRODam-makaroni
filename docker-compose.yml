@@ -58,6 +58,8 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://catalog-postgres:5432/catalog_db
       SPRING_DATASOURCE_USERNAME: catalog_user
       SPRING_DATASOURCE_PASSWORD: catalog_pass
+      # Deployment safety-net: allows app to self-heal missing tables in existing DB volumes.
+      SPRING_JPA_HIBERNATE_DDL_AUTO: update
       SPRING_DATA_REDIS_HOST: catalog-redis
       SPRING_DATA_REDIS_PORT: 6379
       CATALOG_ADMIN_INTERNAL_TOKEN: catalog-internal-token
