@@ -19,7 +19,12 @@ import org.springframework.context.annotation.Configuration
     ),
     tags = [
         Tag(name = "Auth", description = "Регистрация, вход и обновление токенов"),
-        Tag(name = "User", description = "Профиль, карты, прогресс, колоды и social-функции"),
+        Tag(name = "Profile", description = "Профиль текущего пользователя и игрока"),
+        Tag(name = "Cards", description = "Коллекции карт пользователя и игрока"),
+        Tag(name = "Progress", description = "Прогресс, рейтинг и достижения"),
+        Tag(name = "Decks", description = "CRUD и активация колод"),
+        Tag(name = "Players", description = "Эндпоинты по игроку"),
+        Tag(name = "Social", description = "Друзья и social-функции"),
         Tag(name = "Internal", description = "Внутренние endpoint-ы для сервисов"),
         Tag(name = "Health", description = "Технические endpoint-ы состояния сервиса")
     ]

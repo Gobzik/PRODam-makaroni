@@ -9,7 +9,6 @@ import io.swagger.v3.oas.annotations.media.Schema
 import io.swagger.v3.oas.annotations.responses.ApiResponse
 import io.swagger.v3.oas.annotations.responses.ApiResponses
 import io.swagger.v3.oas.annotations.security.SecurityRequirement
-import io.swagger.v3.oas.annotations.tags.Tag
 import org.gobziii.serservice.application.service.UserService
 import org.gobziii.serservice.presentation.dto.UserCardCatalogResponse
 import org.gobziii.serservice.presentation.dto.DeckResponse
@@ -31,7 +30,6 @@ import java.util.UUID
 
 @RestController
 @RequestMapping("/api/v1")
-@Tag(name = "User", description = "Профиль, коллекция карт, прогресс и колоды")
 @SecurityRequirement(name = "bearerAuth")
 class UserController(
     private val userService: UserService
@@ -39,6 +37,7 @@ class UserController(
 
     @GetMapping("/profile/me")
     @Operation(
+        tags = ["Profile"],
         summary = "Получить профиль текущего пользователя",
         description = "Возвращает профиль пользователя из access token. userId берется из Bearer JWT."
     )
@@ -54,6 +53,7 @@ class UserController(
 
     @PatchMapping("/profile/me")
     @Operation(
+        tags = ["Profile"],
         summary = "Обновить профиль",
         description = "Частичное обновление displayName и/или avatarUrl. Поля можно передавать выборочно."
     )
@@ -84,6 +84,7 @@ class UserController(
 
     @GetMapping("/cards")
     @Operation(
+        tags = ["Cards"],
         summary = "Получить коллекцию карт пользователя",
         description = "Возвращает карты пользователя в формате каталога (id, name, rarity, power, artworkUrl)."
     )
@@ -99,6 +100,7 @@ class UserController(
 
     @GetMapping("/progress")
     @Operation(
+        tags = ["Progress"],
         summary = "Получить прогресс пользователя",
         description = "Возвращает рейтинг, уровень, опыт и timestamp последнего обновления."
     )
@@ -114,6 +116,7 @@ class UserController(
 
     @GetMapping("/decks")
     @Operation(
+        tags = ["Decks"],
         summary = "Получить список колод",
         description = "Возвращает все колоды пользователя и флаг active для текущей боевой колоды."
     )
@@ -129,6 +132,7 @@ class UserController(
 
     @PostMapping("/decks")
     @Operation(
+        tags = ["Decks"],
         summary = "Создать колоду",
         description = "Создает новую колоду. Ограничения валидации: name не пустое, cardIds содержит от 0 до 5 элементов, чтобы колоду можно было собирать поэтапно."
     )
@@ -159,6 +163,7 @@ class UserController(
 
     @PutMapping("/decks/{deckId}")
     @Operation(
+        tags = ["Decks"],
         summary = "Обновить колоду",
         description = "Полностью перезаписывает имя и набор карт колоды по deckId. В cardIds можно передавать от 0 до 5 карт."
     )
@@ -192,6 +197,7 @@ class UserController(
 
     @PostMapping("/decks/{deckId}/activate")
     @Operation(
+        tags = ["Decks"],
         summary = "Активировать колоду",
         description = "Переключает активную колоду пользователя на указанную. У пользователя может быть только одна активная колода."
     )
@@ -214,7 +220,7 @@ class UserController(
     }
 
     @DeleteMapping("/decks/{deckId}")
-    @Operation(summary = "Удалить колоду", description = "Удаляет колоду пользователя по internal deckId")
+    @Operation(tags = ["Decks"], summary = "Удалить колоду", description = "Удаляет колоду пользователя по internal deckId")
     @ApiResponses(
         value = [
             ApiResponse(responseCode = "204", description = "Колода удалена"),
@@ -233,7 +239,7 @@ class UserController(
     }
 
     @GetMapping("/players/{playerId}")
-    @Operation(summary = "Получить профиль игрока", description = "Mobile endpoint профиля игрока")
+    @Operation(tags = ["Players"], summary = "Получить профиль игрока", description = "Mobile endpoint профиля игрока")
     @ApiResponses(
         value = [
             ApiResponse(responseCode = "200", description = "Профиль игрока", content = [Content(schema = Schema(implementation = PlayerProfileResponse::class))]),
@@ -251,7 +257,7 @@ class UserController(
     }
 
     @GetMapping("/players/{playerId}/cards")
-    @Operation(summary = "Получить коллекцию игрока", description = "Возвращает расширенные данные карт для mobile")
+    @Operation(tags = ["Cards"], summary = "Получить коллекцию игрока", description = "Возвращает расширенные данные карт для mobile")
     @ApiResponses(
         value = [
             ApiResponse(responseCode = "200", description = "Коллекция игрока", content = [Content(schema = Schema(implementation = PlayerCardResponse::class))]),
@@ -268,7 +274,7 @@ class UserController(
     }
 
     @GetMapping("/players/{playerId}/decks")
-    @Operation(summary = "Получить колоды игрока", description = "Возвращает колоды игрока в mobile-формате")
+    @Operation(tags = ["Decks"], summary = "Получить колоды игрока", description = "Возвращает колоды игрока в mobile-формате")
     fun getPlayerDecks(
         @PathVariable playerId: String,
         @Parameter(hidden = true) @RequestAttribute("userId") userId: String
@@ -278,7 +284,7 @@ class UserController(
     }
 
     @PostMapping("/players/{playerId}/decks")
-    @Operation(summary = "Создать колоду игрока", description = "Mobile endpoint создания колоды. В cardIds можно передавать от 0 до 5 карт.")
+    @Operation(tags = ["Decks"], summary = "Создать колоду игрока", description = "Mobile endpoint создания колоды. В cardIds можно передавать от 0 до 5 карт.")
     fun createPlayerDeck(
         @PathVariable playerId: String,
         @Parameter(hidden = true) @RequestAttribute("userId") userId: String,
@@ -291,7 +297,7 @@ class UserController(
     }
 
     @PutMapping("/players/{playerId}/decks/{deckId}")
-    @Operation(summary = "Обновить колоду игрока", description = "Mobile endpoint обновления колоды по numeric deckId. В cardIds можно передавать от 0 до 5 карт.")
+    @Operation(tags = ["Decks"], summary = "Обновить колоду игрока", description = "Mobile endpoint обновления колоды по numeric deckId. В cardIds можно передавать от 0 до 5 карт.")
     fun updatePlayerDeck(
         @PathVariable playerId: String,
         @PathVariable deckId: Long,
@@ -305,7 +311,7 @@ class UserController(
     }
 
     @DeleteMapping("/players/{playerId}/decks/{deckId}")
-    @Operation(summary = "Удалить колоду игрока", description = "Mobile endpoint удаления колоды по numeric deckId")
+    @Operation(tags = ["Decks"], summary = "Удалить колоду игрока", description = "Mobile endpoint удаления колоды по numeric deckId")
     fun deletePlayerDeck(
         @PathVariable playerId: String,
         @PathVariable deckId: Long,
@@ -319,7 +325,7 @@ class UserController(
     }
 
     @GetMapping("/players/{playerId}/progress")
-    @Operation(summary = "Получить прогресс игрока", description = "Mobile endpoint прогресса и достижений")
+    @Operation(tags = ["Progress"], summary = "Получить прогресс игрока", description = "Mobile endpoint прогресса и достижений")
     fun getPlayerProgress(
         @PathVariable playerId: String,
         @Parameter(hidden = true) @RequestAttribute("userId") userId: String
@@ -329,7 +335,7 @@ class UserController(
     }
 
     @GetMapping("/players/{playerId}/friends")
-    @Operation(summary = "Получить друзей", description = "Возвращает список друзей игрока")
+    @Operation(tags = ["Social"], summary = "Получить друзей", description = "Возвращает список друзей игрока")
     fun getFriends(
         @PathVariable playerId: String,
         @Parameter(hidden = true) @RequestAttribute("userId") userId: String
@@ -339,7 +345,7 @@ class UserController(
     }
 
     @PostMapping("/players/{playerId}/friends")
-    @Operation(summary = "Добавить друга", description = "Добавляет друга по username")
+    @Operation(tags = ["Social"], summary = "Добавить друга", description = "Добавляет друга по username")
     fun addFriend(
         @PathVariable playerId: String,
         @Parameter(hidden = true) @RequestAttribute("userId") userId: String,
@@ -350,7 +356,7 @@ class UserController(
     }
 
     @DeleteMapping("/players/{playerId}/friends/{friendId}")
-    @Operation(summary = "Удалить друга", description = "Удаляет друга игрока по numeric friendId")
+    @Operation(tags = ["Social"], summary = "Удалить друга", description = "Удаляет друга игрока по numeric friendId")
     fun deleteFriend(
         @PathVariable playerId: String,
         @PathVariable friendId: Long,
