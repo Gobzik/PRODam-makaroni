@@ -42,7 +42,7 @@ kafka:
 
 
 server:
-  port: 8081
+  port: 8080
   forward-headers-strategy: framework
 
 logging:
