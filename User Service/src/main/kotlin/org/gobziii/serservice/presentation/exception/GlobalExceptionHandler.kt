@@ -5,6 +5,7 @@ import org.gobziii.serservice.domain.exception.NotFoundException
 import org.gobziii.serservice.domain.exception.TooManyRequestsException
 import org.gobziii.serservice.domain.exception.UnauthorizedException
 import org.gobziii.serservice.domain.exception.ValidationException
+import org.gobziii.serservice.domain.exception.CatalogUnavailableException
 import org.gobziii.serservice.presentation.dto.ErrorResponse
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.http.HttpStatus
@@ -39,6 +40,10 @@ class GlobalExceptionHandler {
 
     @ExceptionHandler(TooManyRequestsException::class)
     fun handleTooMany(ex: TooManyRequestsException): ResponseEntity<ErrorResponse> = error(HttpStatus.TOO_MANY_REQUESTS, ex.message ?: "Too many requests")
+
+    @ExceptionHandler(CatalogUnavailableException::class)
+    fun handleCatalogUnavailable(ex: CatalogUnavailableException): ResponseEntity<ErrorResponse> =
+        error(HttpStatus.SERVICE_UNAVAILABLE, ex.message ?: "Catalog service is unavailable")
 
     @ExceptionHandler(DataIntegrityViolationException::class)
     fun handleDataIntegrity(ex: DataIntegrityViolationException): ResponseEntity<ErrorResponse> {

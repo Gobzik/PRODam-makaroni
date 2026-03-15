@@ -11,6 +11,8 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses
 import io.swagger.v3.oas.annotations.security.SecurityRequirement
 import org.gobziii.serservice.application.service.UserService
 import org.gobziii.serservice.presentation.dto.UserCardCatalogResponse
+import org.gobziii.serservice.presentation.dto.AddUserCardRequest
+import org.gobziii.serservice.presentation.dto.AddUserCardResponse
 import org.gobziii.serservice.presentation.dto.DeckResponse
 import org.gobziii.serservice.presentation.dto.ErrorResponse
 import org.gobziii.serservice.presentation.dto.AddFriendRequest
@@ -42,6 +44,30 @@ class UserController(
     )
     fun getCards(@Parameter(hidden = true) @RequestAttribute("userId") userId: String): ResponseEntity<List<UserCardCatalogResponse>> {
         return ResponseEntity.ok(userService.getCards(userId))
+    }
+
+    @PostMapping("/cards")
+    @Operation(
+        tags = ["Cards"],
+        summary = "Добавить карту в коллекцию",
+        description = "Добавляет карту текущему пользователю. Перед добавлением сервис проверяет, что карта существует в общем каталоге."
+    )
+    @ApiResponses(
+        value = [
+            ApiResponse(responseCode = "200", description = "Карта добавлена", content = [Content(schema = Schema(implementation = AddUserCardResponse::class))]),
+            ApiResponse(responseCode = "400", description = "Ошибка валидации/карта не существует", content = [Content(schema = Schema(implementation = ErrorResponse::class))]),
+            ApiResponse(responseCode = "401", description = "Проблема с access token", content = [Content(schema = Schema(implementation = ErrorResponse::class))]),
+            ApiResponse(responseCode = "503", description = "Каталог временно недоступен", content = [Content(schema = Schema(implementation = ErrorResponse::class))])
+        ]
+    )
+    fun addCardToCollection(
+        @Parameter(hidden = true) @RequestAttribute("userId") userId: String,
+        @Parameter(description = "Корреляционный ID запроса", example = "9cdf8930-02b1-4d36-a1c1-8cb68f1059dd")
+        @RequestHeader(name = "X-Request-Id", required = false) requestIdHeader: String?,
+        @Valid @RequestBody request: AddUserCardRequest
+    ): ResponseEntity<AddUserCardResponse> {
+        val requestId = requestIdHeader ?: UUID.randomUUID().toString()
+        return ResponseEntity.ok(userService.addCardToCollection(userId, requestId, request.cardId))
     }
 
     @GetMapping("/progress")

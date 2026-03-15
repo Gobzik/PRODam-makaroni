@@ -72,6 +72,22 @@ data class UserCardCatalogResponse(
     val artworkUrl: String?
 )
 
+@Schema(description = "Запрос на добавление карты в коллекцию")
+data class AddUserCardRequest(
+    @field:NotBlank
+    @field:Size(max = 128)
+    @field:Schema(description = "ID карты из каталога", example = "CARD_011")
+    val cardId: String
+)
+
+@Schema(description = "Результат пополнения коллекции")
+data class AddUserCardResponse(
+    @field:Schema(description = "ID карты", example = "CARD_011")
+    val cardId: String,
+    @field:Schema(description = "Текущее количество карты у пользователя", example = "2")
+    val quantity: Int
+)
+
 @Schema(description = "Прогресс пользователя")
 data class ProgressResponse(
     @field:Schema(description = "Стабильный numeric ID игрока", example = "78012001")

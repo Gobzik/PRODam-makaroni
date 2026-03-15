@@ -57,5 +57,24 @@ class DeckRequestValidationTest {
         assertEquals(1, violations.size)
         assertEquals("size must be between 0 and 5", violations.first().message)
     }
+
+    @Test
+    fun `add user card request rejects blank card id`() {
+        val violations = validator.validate(
+            AddUserCardRequest(cardId = "")
+        )
+
+        assertEquals(1, violations.size)
+        assertEquals("must not be blank", violations.first().message)
+    }
+
+    @Test
+    fun `add user card request accepts valid card id`() {
+        val violations = validator.validate(
+            AddUserCardRequest(cardId = "CARD_011")
+        )
+
+        assertTrue(violations.isEmpty())
+    }
 }
 

@@ -1,10 +1,12 @@
 package org.gobziii.serservice.infrastructure.service
 
+import org.gobziii.serservice.domain.exception.CatalogUnavailableException
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.core.ParameterizedTypeReference
 import org.springframework.stereotype.Component
 import org.springframework.web.client.RestClient
+import org.springframework.web.client.RestClientResponseException
 
 @Component
 class CatalogClient(
@@ -30,6 +32,25 @@ class CatalogClient(
         } catch (ex: Exception) {
             log.warn("Failed to fetch catalog cards: {}", ex.message)
             emptyList()
+        }
+    }
+
+    fun cardExists(cardId: String): Boolean {
+        return try {
+            val card = client.get()
+                .uri("/api/v1/cards/{id}", cardId)
+                .retrieve()
+                .body(CatalogCardDto::class.java)
+            card != null
+        } catch (ex: RestClientResponseException) {
+            if (ex.statusCode.value() == 404) {
+                return false
+            }
+            log.warn("Catalog returned error for card {}: {}", cardId, ex.message)
+            throw CatalogUnavailableException("Catalog service is unavailable")
+        } catch (ex: Exception) {
+            log.warn("Catalog request failed for card {}: {}", cardId, ex.message)
+            throw CatalogUnavailableException("Catalog service is unavailable")
         }
     }
 }

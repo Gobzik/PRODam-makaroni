@@ -2,6 +2,7 @@ package org.gobziii.serservice.application.service
 
 import org.gobziii.serservice.domain.exception.NotFoundException
 import org.gobziii.serservice.domain.exception.ValidationException
+import org.gobziii.serservice.infrastructure.persistence.entity.CardOwnershipEntity
 import org.gobziii.serservice.infrastructure.persistence.entity.DeckEntity
 import org.gobziii.serservice.infrastructure.persistence.entity.PlayerFriendEntity
 import org.gobziii.serservice.infrastructure.persistence.repository.CardOwnershipJpaRepository
@@ -13,6 +14,7 @@ import org.gobziii.serservice.infrastructure.service.CatalogCardDto
 import org.gobziii.serservice.infrastructure.service.CatalogClient
 import org.gobziii.serservice.infrastructure.service.MatchClient
 import org.gobziii.serservice.presentation.dto.AchievementResponse
+import org.gobziii.serservice.presentation.dto.AddUserCardResponse
 import org.gobziii.serservice.presentation.dto.FriendResponse
 import org.gobziii.serservice.presentation.dto.PlayerCardResponse
 import org.gobziii.serservice.presentation.dto.PlayerDeckResponse
@@ -87,6 +89,29 @@ class UserService(
                 artworkUrl = null
             )
         }
+    }
+
+    fun addCardToCollection(userId: String, requestId: String, cardId: String): AddUserCardResponse {
+        userRepository.findById(userId).orElseThrow { NotFoundException("User not found") }
+
+        if (!catalogClient.cardExists(cardId)) {
+            throw ValidationException("Card not found in catalog: $cardId")
+        }
+
+        val cardOwnership = cardsRepository.findFirstByUserIdAndCardId(userId, cardId)
+            ?: CardOwnershipEntity(userId = userId, cardId = cardId, quantity = 0)
+
+        cardOwnership.quantity += 1
+        val saved = cardsRepository.save(cardOwnership)
+
+        auditService.write(
+            actorId = userId,
+            requestId = requestId,
+            eventType = "CARD_ADDED_TO_COLLECTION",
+            payload = mapOf("cardId" to cardId, "quantity" to saved.quantity)
+        )
+
+        return AddUserCardResponse(cardId = saved.cardId, quantity = saved.quantity)
     }
 
     fun getProgress(userId: String): ProgressResponse {

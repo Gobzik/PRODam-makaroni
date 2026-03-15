@@ -5,5 +5,6 @@ import org.springframework.data.jpa.repository.JpaRepository
 
 interface CardOwnershipJpaRepository : JpaRepository<CardOwnershipEntity, String> {
     fun findByUserId(userId: String): List<CardOwnershipEntity>
+    fun findFirstByUserIdAndCardId(userId: String, cardId: String): CardOwnershipEntity?
 }
 
