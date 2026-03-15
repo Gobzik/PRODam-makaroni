@@ -152,29 +152,36 @@ deploy:
         # ── Копирование JAR-файлов ───────────────────────────────────────────────
         echo "Copying JARs..."
         scp $SCP_OPTS "$MATCH_JAR" \
-          "${DEPLOY_USER}@${DEPLOY_HOST}:${EFFECTIVE_DEPLOY_PATH}/Match\\ Service/app.jar" || {
+          "$DEPLOY_USER@$DEPLOY_HOST:$EFFECTIVE_DEPLOY_PATH/Match Service/app.jar" || {
           echo "ERROR: Failed to copy Match Service JAR"; exit 1
         }
         scp $SCP_OPTS "$USER_JAR" \
-          "${DEPLOY_USER}@${DEPLOY_HOST}:${EFFECTIVE_DEPLOY_PATH}/User\\ Service/app.jar" || {
+          "$DEPLOY_USER@$DEPLOY_HOST:$EFFECTIVE_DEPLOY_PATH/User Service/app.jar" || {
           echo "ERROR: Failed to copy User Service JAR"; exit 1
         }
         scp $SCP_OPTS "$CATALOG_JAR" \
-          "${DEPLOY_USER}@${DEPLOY_HOST}:${EFFECTIVE_DEPLOY_PATH}/Catalog\\ Service/app.jar" || {
+          "$DEPLOY_USER@$DEPLOY_HOST:$EFFECTIVE_DEPLOY_PATH/Catalog Service/app.jar" || {
           echo "ERROR: Failed to copy Catalog Service JAR"; exit 1
+        }
+
+        echo "Verifying copied JAR files on remote host..."
+        ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" \
+          "set -e; ls -lh \"$EFFECTIVE_DEPLOY_PATH/Match Service/app.jar\" \"$EFFECTIVE_DEPLOY_PATH/User Service/app.jar\" \"$EFFECTIVE_DEPLOY_PATH/Catalog Service/app.jar\"; test -s \"$EFFECTIVE_DEPLOY_PATH/Match Service/app.jar\"; test -s \"$EFFECTIVE_DEPLOY_PATH/User Service/app.jar\"; test -s \"$EFFECTIVE_DEPLOY_PATH/Catalog Service/app.jar\"" || {
+          echo "ERROR: Remote JAR verification failed"
+          exit 1
         }
 
         # ── Копирование deploy-Dockerfile'ов ────────────────────────────────────
         echo "Copying Dockerfile.deploy files..."
         scp $SCP_OPTS \
           "$CI_PROJECT_DIR/Match Service/Dockerfile.deploy" \
-          "${DEPLOY_USER}@${DEPLOY_HOST}:${EFFECTIVE_DEPLOY_PATH}/Match\\ Service/Dockerfile.deploy"
+          "$DEPLOY_USER@$DEPLOY_HOST:$EFFECTIVE_DEPLOY_PATH/Match Service/Dockerfile.deploy"
         scp $SCP_OPTS \
           "$CI_PROJECT_DIR/User Service/Dockerfile.deploy" \
-          "${DEPLOY_USER}@${DEPLOY_HOST}:${EFFECTIVE_DEPLOY_PATH}/User\\ Service/Dockerfile.deploy"
+          "$DEPLOY_USER@$DEPLOY_HOST:$EFFECTIVE_DEPLOY_PATH/User Service/Dockerfile.deploy"
         scp $SCP_OPTS \
           "$CI_PROJECT_DIR/Catalog Service/Dockerfile.deploy" \
-          "${DEPLOY_USER}@${DEPLOY_HOST}:${EFFECTIVE_DEPLOY_PATH}/Catalog\\ Service/Dockerfile.deploy"
+          "$DEPLOY_USER@$DEPLOY_HOST:$EFFECTIVE_DEPLOY_PATH/Catalog Service/Dockerfile.deploy"
 
         # ── Копирование docker-compose файлов ───────────────────────────────────
         echo "Copying docker-compose files..."
@@ -218,7 +225,7 @@ deploy:
           '' \
           'CURRENT_STEP="build_apps"' \
           'echo "=== Building application images ==="' \
-          '$COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml build 2>&1' \
+          '$COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml build --no-cache 2>&1' \
           '' \
           'CURRENT_STEP="start_infra"' \
           'echo "=== Starting infrastructure containers first ==="' \
@@ -268,7 +275,7 @@ deploy:
           '' \
           'CURRENT_STEP="safety_sql"' \
           'echo "=== Ensuring required users_db tables exist (safety net) ==="' \
-          'if ! $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml exec -T users-postgres psql -U users_user -d users_db -v ON_ERROR_STOP=1 -c "CREATE TABLE IF NOT EXISTS audit_events (id VARCHAR(64) PRIMARY KEY, actor_id VARCHAR(64), request_id VARCHAR(64) NOT NULL, event_type VARCHAR(64) NOT NULL, payload_json TEXT NOT NULL, created_at TIMESTAMP NOT NULL); CREATE INDEX IF NOT EXISTS idx_audit_created_at ON audit_events(created_at DESC); CREATE TABLE IF NOT EXISTS player_friends (player_id VARCHAR(64) NOT NULL, friend_id VARCHAR(64) NOT NULL, created_at TIMESTAMP NOT NULL DEFAULT NOW(), PRIMARY KEY (player_id, friend_id)); CREATE INDEX IF NOT EXISTS idx_player_friends_player_id ON player_friends(player_id); CREATE INDEX IF NOT EXISTS idx_player_friends_friend_id ON player_friends(friend_id); ALTER TABLE player_progress ADD COLUMN IF NOT EXISTS wins INT; ALTER TABLE player_progress ADD COLUMN IF NOT EXISTS losses INT; ALTER TABLE player_progress ADD COLUMN IF NOT EXISTS matches_played INT; ALTER TABLE player_progress ADD COLUMN IF NOT EXISTS current_streak INT; ALTER TABLE player_progress ADD COLUMN IF NOT EXISTS coins INT; UPDATE player_progress SET wins = COALESCE(wins, 0) WHERE wins IS NULL; UPDATE player_progress SET losses = COALESCE(losses, 0) WHERE losses IS NULL; UPDATE player_progress SET matches_played = COALESCE(matches_played, 0) WHERE matches_played IS NULL; UPDATE player_progress SET current_streak = COALESCE(current_streak, 0) WHERE current_streak IS NULL; UPDATE player_progress SET coins = COALESCE(coins, 0) WHERE coins IS NULL; ALTER TABLE player_progress ALTER COLUMN wins SET NOT NULL; ALTER TABLE player_progress ALTER COLUMN losses SET NOT NULL; ALTER TABLE player_progress ALTER COLUMN matches_played SET NOT NULL; ALTER TABLE player_progress ALTER COLUMN current_streak SET NOT NULL; ALTER TABLE player_progress ALTER COLUMN coins SET NOT NULL;" 2>&1; then' \
+          'if ! $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml exec -T users-postgres psql -U users_user -d users_db -v ON_ERROR_STOP=1 -c "CREATE TABLE IF NOT EXISTS audit_events (id VARCHAR(64) PRIMARY KEY, actor_id VARCHAR(64), request_id VARCHAR(64) NOT NULL, event_type VARCHAR(64) NOT NULL, payload_json TEXT NOT NULL, created_at TIMESTAMP NOT NULL); CREATE INDEX IF NOT EXISTS idx_audit_created_at ON audit_events(created_at DESC); CREATE TABLE IF NOT EXISTS player_progress (user_id VARCHAR(64) PRIMARY KEY, rating INT NOT NULL DEFAULT 1000, level INT NOT NULL DEFAULT 1, experience INT NOT NULL DEFAULT 0, updated_at TIMESTAMP NOT NULL DEFAULT NOW()); CREATE TABLE IF NOT EXISTS player_friends (player_id VARCHAR(64) NOT NULL, friend_id VARCHAR(64) NOT NULL, created_at TIMESTAMP NOT NULL DEFAULT NOW(), PRIMARY KEY (player_id, friend_id)); CREATE INDEX IF NOT EXISTS idx_player_friends_player_id ON player_friends(player_id); CREATE INDEX IF NOT EXISTS idx_player_friends_friend_id ON player_friends(friend_id); ALTER TABLE player_progress ADD COLUMN IF NOT EXISTS wins INT; ALTER TABLE player_progress ADD COLUMN IF NOT EXISTS losses INT; ALTER TABLE player_progress ADD COLUMN IF NOT EXISTS matches_played INT; ALTER TABLE player_progress ADD COLUMN IF NOT EXISTS current_streak INT; ALTER TABLE player_progress ADD COLUMN IF NOT EXISTS coins INT; UPDATE player_progress SET wins = COALESCE(wins, 0) WHERE wins IS NULL; UPDATE player_progress SET losses = COALESCE(losses, 0) WHERE losses IS NULL; UPDATE player_progress SET matches_played = COALESCE(matches_played, 0) WHERE matches_played IS NULL; UPDATE player_progress SET current_streak = COALESCE(current_streak, 0) WHERE current_streak IS NULL; UPDATE player_progress SET coins = COALESCE(coins, 0) WHERE coins IS NULL; ALTER TABLE player_progress ALTER COLUMN wins SET NOT NULL; ALTER TABLE player_progress ALTER COLUMN losses SET NOT NULL; ALTER TABLE player_progress ALTER COLUMN matches_played SET NOT NULL; ALTER TABLE player_progress ALTER COLUMN current_streak SET NOT NULL; ALTER TABLE player_progress ALTER COLUMN coins SET NOT NULL;" 2>&1; then' \
           '  echo "WARN: safety SQL step failed; continuing because Flyway migrations will align schema"' \
           'fi' \
           '' \
