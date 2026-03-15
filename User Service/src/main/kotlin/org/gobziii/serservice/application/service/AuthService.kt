@@ -41,6 +41,10 @@ class AuthService(
     private val passwordEncoder: PasswordEncoder,
     private val catalogClient: CatalogClient
 ) {
+    companion object {
+        private val DEFAULT_STARTER_CARDS = listOf("yandex", "wb", "avito", "kinopoisk", "lada")
+    }
+
     fun register(request: RegisterRequest, requestId: String): TokenResponse {
         val email = normalizeEmail(request.email)
         val rawPassword = request.password ?: throw ValidationException("Password is required")
@@ -107,23 +111,40 @@ class AuthService(
     private fun provisionStarterData(userId: String) {
         progressRepository.save(PlayerProgressEntity(userId = userId))
 
-        // Take first 5 cards from catalog as starter deck. Fall back to empty deck if catalog is unavailable.
-        val starterCards = catalogClient.fetchCards(5).map { it.id }.take(5)
+        val starterCards = DEFAULT_STARTER_CARDS
 
-        if (starterCards.isNotEmpty()) {
-            cardOwnershipRepository.saveAll(
-                starterCards.map { CardOwnershipEntity(userId = userId, cardId = it, quantity = 1) }
-            )
-        }
+        // Cards placed into the initial deck must be unlocked for the user.
+        unlockCardsForDeck(userId, starterCards)
 
         deckRepository.save(
             DeckEntity(
                 userId = userId,
-                name = "Starter Deck",
+                name = "Колода 1",
                 cardIds = starterCards.joinToString(","),
                 isActive = true
             )
         )
+    }
+
+    private fun unlockCardsForDeck(userId: String, cardIds: List<String>) {
+        if (cardIds.isEmpty()) return
+
+        val ownedByCardId = cardOwnershipRepository.findByUserId(userId)
+            .associateBy { it.cardId }
+
+        val toSave = cardIds.map { cardId ->
+            val existing = ownedByCardId[cardId]
+            if (existing == null) {
+                CardOwnershipEntity(userId = userId, cardId = cardId, quantity = 1)
+            } else {
+                if (existing.quantity <= 0) {
+                    existing.quantity = 1
+                }
+                existing
+            }
+        }
+
+        cardOwnershipRepository.saveAll(toSave)
     }
 
     private fun issueTokenPair(userId: String, email: String): TokenPair {

@@ -15,6 +15,7 @@ class AuthFilter(private val jwtService: JwtService) : OncePerRequestFilter() {
 
         val isPublicCardsList = method == "GET" && path == "/api/v1/cards"
         val isPublicCardById = method == "GET" && path.startsWith("/api/v1/cards/")
+        val isHealthEndpoint = path.startsWith("/api/v1/health")
         val isDocumentationEndpoint =
             path.startsWith("/actuator") ||
                 path.startsWith("/v3/api-docs") ||
@@ -22,7 +23,7 @@ class AuthFilter(private val jwtService: JwtService) : OncePerRequestFilter() {
                 path.startsWith("/swagger-resources")
         val isCorsPreflight = method == "OPTIONS"
 
-        return isPublicCardsList || isPublicCardById || isDocumentationEndpoint || isCorsPreflight
+        return isPublicCardsList || isPublicCardById || isHealthEndpoint || isDocumentationEndpoint || isCorsPreflight
     }
 
     override fun doFilterInternal(

@@ -96,3 +96,16 @@ data class ErrorResponse(
     @field:Schema(description = "Время ошибки (UTC)", example = "2026-03-15T16:00:00Z")
     val timestamp: Instant = Instant.now()
 )
+
+@Schema(description = "Состояние Catalog Service")
+data class HealthResponse(
+    @field:Schema(description = "Общий статус сервиса", example = "UP")
+    val status: String,
+    @field:Schema(description = "Доступность PostgreSQL", example = "true")
+    val database: Boolean,
+    @field:Schema(description = "Доступность Redis", example = "true")
+    val redis: Boolean,
+    @field:Schema(description = "Время проверки", example = "2026-03-16T00:00:00Z")
+    val timestamp: Instant
+)
+

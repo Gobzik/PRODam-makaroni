@@ -7,6 +7,8 @@ import org.gobziii.serservice.config.AuthProperties
 import org.gobziii.serservice.domain.exception.ValidationException
 import org.gobziii.serservice.infrastructure.persistence.entity.RefreshTokenEntity
 import org.gobziii.serservice.infrastructure.persistence.entity.UserEntity
+import org.gobziii.serservice.infrastructure.persistence.entity.DeckEntity
+import org.gobziii.serservice.infrastructure.persistence.entity.CardOwnershipEntity
 import org.gobziii.serservice.infrastructure.persistence.repository.AuditEventJpaRepository
 import org.gobziii.serservice.infrastructure.persistence.repository.CardOwnershipJpaRepository
 import org.gobziii.serservice.infrastructure.persistence.repository.DeckJpaRepository
@@ -30,6 +32,79 @@ import java.util.Optional
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder
 
 class AuthServiceTest {
+
+    @Test
+    fun `register creates deck named Колода 1 and unlocks starter cards`() {
+        val userRepository = mock<UserJpaRepository>()
+        val progressRepository = mock<PlayerProgressJpaRepository>()
+        val cardsRepository = mock<CardOwnershipJpaRepository>()
+        val deckRepository = mock<DeckJpaRepository>()
+        val refreshRepository = mock<RefreshTokenJpaRepository>()
+        val auditRepository = mock<AuditEventJpaRepository>()
+        val catalogClient = mock<CatalogClient>()
+        val passwordEncoder = BCryptPasswordEncoder()
+
+        val usersByEmail = mutableMapOf<String, UserEntity>()
+        val usersById = mutableMapOf<String, UserEntity>()
+        val savedDecks = mutableListOf<DeckEntity>()
+        val savedOwnerships = mutableListOf<CardOwnershipEntity>()
+
+        whenever(userRepository.existsByEmailIgnoreCase(any<String>())).thenAnswer {
+            usersByEmail.containsKey((it.arguments[0] as String).lowercase())
+        }
+        whenever(userRepository.save(any<UserEntity>())).thenAnswer {
+            val entity = it.arguments[0] as UserEntity
+            usersByEmail[entity.email.lowercase()] = entity
+            usersById[entity.id] = entity
+            entity
+        }
+        whenever(userRepository.findById(any<String>())).thenAnswer {
+            Optional.ofNullable(usersById[it.arguments[0] as String])
+        }
+
+        whenever(cardsRepository.findByUserId(any<String>())).thenReturn(emptyList())
+        whenever(cardsRepository.saveAll(any<List<CardOwnershipEntity>>())).thenAnswer {
+            val list = it.arguments[0] as List<CardOwnershipEntity>
+            savedOwnerships.addAll(list)
+            list
+        }
+        whenever(deckRepository.save(any<DeckEntity>())).thenAnswer {
+            val deck = it.arguments[0] as DeckEntity
+            savedDecks.add(deck)
+            deck
+        }
+
+        val props = AuthProperties(
+            jwtSecret = "test-secret-key-at-least-32-characters-long",
+            passwordMinLength = 8,
+            internalAuditToken = "test"
+        )
+
+        val service = AuthService(
+            userRepository = userRepository,
+            progressRepository = progressRepository,
+            cardOwnershipRepository = cardsRepository,
+            deckRepository = deckRepository,
+            refreshTokenRepository = refreshRepository,
+            jwtService = JwtService(props),
+            auditService = AuditService(auditRepository, ObjectMapper()),
+            authProperties = props,
+            passwordEncoder = passwordEncoder,
+            catalogClient = catalogClient
+        )
+
+        service.register(
+            RegisterRequest(
+                email = "starter@example.com",
+                password = "StrongPass123",
+                displayName = "Starter"
+            ),
+            "req-starter"
+        )
+
+        assertTrue(savedDecks.any { it.name == "Колода 1" })
+        assertEquals(setOf("yandex", "wb", "avito", "kinopoisk", "lada"), savedOwnerships.map { it.cardId }.toSet())
+    }
 
     @Test
     fun `register-login-refresh flow works`() {

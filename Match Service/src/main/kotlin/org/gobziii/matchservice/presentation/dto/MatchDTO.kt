@@ -9,7 +9,6 @@ import java.time.Instant
 
 data class MatchRequestDTO(
     val deckId: String,
-    val deckCards: List<String>? = null,
     val mmr: Int? = 1000
 )
 

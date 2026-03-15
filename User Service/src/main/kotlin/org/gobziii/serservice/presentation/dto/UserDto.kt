@@ -83,9 +83,7 @@ data class AddUserCardRequest(
 @Schema(description = "Результат пополнения коллекции")
 data class AddUserCardResponse(
     @field:Schema(description = "ID карты", example = "CARD_011")
-    val cardId: String,
-    @field:Schema(description = "Текущее количество карты у пользователя", example = "2")
-    val quantity: Int
+    val cardId: String
 )
 
 @Schema(description = "Прогресс пользователя")

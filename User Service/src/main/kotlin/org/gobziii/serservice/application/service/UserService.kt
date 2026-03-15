@@ -111,7 +111,7 @@ class UserService(
             payload = mapOf("cardId" to cardId, "quantity" to saved.quantity)
         )
 
-        return AddUserCardResponse(cardId = saved.cardId, quantity = saved.quantity)
+        return AddUserCardResponse(cardId = saved.cardId)
     }
 
     fun getProgress(userId: String): ProgressResponse {

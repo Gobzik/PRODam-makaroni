@@ -61,7 +61,6 @@ class UserServiceAddCardTest {
         val response = service.addCardToCollection(userId, requestId, cardId)
 
         assertEquals(cardId, response.cardId)
-        assertEquals(1, response.quantity)
     }
 
     @Test
@@ -99,7 +98,7 @@ class UserServiceAddCardTest {
 
         val response = service.addCardToCollection(userId, requestId, cardId)
 
-        assertEquals(3, response.quantity)
+        assertEquals(cardId, response.cardId)
     }
 
     @Test
