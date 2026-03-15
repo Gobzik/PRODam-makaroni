@@ -5,7 +5,6 @@ import jakarta.validation.constraints.Min
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Size
 import org.gobziii.catalogservice.domain.model.CardRarity
-import org.gobziii.catalogservice.domain.model.CardStatus
 import java.time.Instant
 
 data class CardResponse(
@@ -14,14 +13,11 @@ data class CardResponse(
     val name: String,
     val description: String,
     val rarity: CardRarity,
-    val status: CardStatus,
     val topPower: Int,
     val rightPower: Int,
     val bottomPower: Int,
     val leftPower: Int,
-    val manaCost: Int,
     val artworkUrl: String?,
-    val synergyTags: List<String>,
     val version: Long,
     val updatedAt: Instant
 )
@@ -40,7 +36,6 @@ data class CreateCardRequest(
     @field:Size(max = 2000)
     val description: String,
     val rarity: CardRarity,
-    val status: CardStatus = CardStatus.ACTIVE,
     @field:Min(1)
     @field:Max(10)
     val topPower: Int,
@@ -53,12 +48,8 @@ data class CreateCardRequest(
     @field:Min(1)
     @field:Max(10)
     val leftPower: Int,
-    @field:Min(0)
-    @field:Max(20)
-    val manaCost: Int,
     @field:Size(max = 512)
-    val artworkUrl: String? = null,
-    val synergyTags: List<String> = emptyList()
+    val artworkUrl: String? = null
 )
 
 data class PatchCardRequest(
@@ -67,7 +58,6 @@ data class PatchCardRequest(
     @field:Size(max = 2000)
     val description: String? = null,
     val rarity: CardRarity? = null,
-    val status: CardStatus? = null,
     @field:Min(1)
     @field:Max(10)
     val topPower: Int? = null,
@@ -80,12 +70,8 @@ data class PatchCardRequest(
     @field:Min(1)
     @field:Max(10)
     val leftPower: Int? = null,
-    @field:Min(0)
-    @field:Max(20)
-    val manaCost: Int? = null,
     @field:Size(max = 512)
     val artworkUrl: String? = null,
-    val synergyTags: List<String>? = null,
     @field:NotBlank
     @field:Size(max = 256)
     val reason: String,
@@ -99,4 +85,3 @@ data class ErrorResponse(
     val message: String,
     val timestamp: Instant = Instant.now()
 )
-

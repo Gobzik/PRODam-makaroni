@@ -3,10 +3,8 @@ package org.gobziii.catalogservice.application.service
 import com.fasterxml.jackson.databind.ObjectMapper
 import jakarta.transaction.Transactional
 import org.gobziii.catalogservice.domain.model.CardRarity
-import org.gobziii.catalogservice.domain.model.CardStatus
 import org.gobziii.catalogservice.domain.rules.BalanceRules
 import org.gobziii.catalogservice.domain.rules.RarityRules
-import org.gobziii.catalogservice.domain.rules.SynergyRules
 import org.gobziii.catalogservice.infrastructure.persistence.entity.BalancePatchEntity
 import org.gobziii.catalogservice.infrastructure.persistence.entity.CardEntity
 import org.gobziii.catalogservice.infrastructure.persistence.entity.CardVersionEntity
@@ -30,8 +28,7 @@ class CatalogService(
     private val cacheService: CatalogCacheService,
     private val objectMapper: ObjectMapper,
     private val balanceRules: BalanceRules,
-    private val rarityRules: RarityRules,
-    private val synergyRules: SynergyRules
+    private val rarityRules: RarityRules
 ) {
     @Transactional
     fun createCard(request: CreateCardRequest): CardResponse {
@@ -44,21 +41,17 @@ class CatalogService(
             throw IllegalArgumentException("Card with code $cardCode already exists")
         }
 
-        val normalizedTags = synergyRules.normalizeAndValidate(request.synergyTags)
         val card = CardEntity(
             id = cardId,
             code = cardCode,
             name = request.name.trim(),
             description = request.description.trim(),
             rarity = request.rarity,
-            status = request.status,
             topPower = request.topPower,
             rightPower = request.rightPower,
             bottomPower = request.bottomPower,
             leftPower = request.leftPower,
-            manaCost = request.manaCost,
-            artworkUrl = request.artworkUrl?.trim()?.ifBlank { null },
-            synergyTags = normalizedTags.joinToString(",")
+            artworkUrl = request.artworkUrl?.trim()?.ifBlank { null }
         )
         validateCard(card)
 
@@ -81,16 +74,15 @@ class CatalogService(
     @Transactional
     fun listCards(
         rarity: CardRarity?,
-        status: CardStatus?,
         query: String?,
         limit: Int,
         offset: Int
     ): List<CardResponse> {
-        val cacheKey = "r=${rarity ?: "*"};s=${status ?: "*"};q=${query ?: "*"};l=$limit;o=$offset"
+        val cacheKey = "r=${rarity ?: "*"};q=${query ?: "*"};l=$limit;o=$offset"
         cacheService.getCards(cacheKey)?.let { return it }
 
         val page = offset / limit
-        val spec = CardSpecifications.byFilters(rarity, status, query)
+        val spec = CardSpecifications.byFilters(rarity, query)
         val cards = cardRepository.findAll(
             spec,
             PageRequest.of(page, limit, Sort.by(Sort.Direction.ASC, "code"))
@@ -153,22 +145,16 @@ class CatalogService(
         request.name?.let { card.name = it }
         request.description?.let { card.description = it }
         request.rarity?.let { card.rarity = it }
-        request.status?.let { card.status = it }
         request.topPower?.let { card.topPower = it }
         request.rightPower?.let { card.rightPower = it }
         request.bottomPower?.let { card.bottomPower = it }
         request.leftPower?.let { card.leftPower = it }
-        request.manaCost?.let { card.manaCost = it }
         request.artworkUrl?.let { card.artworkUrl = it }
-        request.synergyTags?.let { tags ->
-            card.synergyTags = synergyRules.normalizeAndValidate(tags).joinToString(",")
-        }
     }
 
     private fun validateCard(card: CardEntity) {
         balanceRules.validateSides(card.topPower, card.rightPower, card.bottomPower, card.leftPower)
         rarityRules.validate(card.rarity, card.topPower, card.rightPower, card.bottomPower, card.leftPower)
-        synergyRules.normalizeAndValidate(card.synergyTags.split(",").filter { it.isNotBlank() })
     }
 
     private fun CardEntity.toResponse(): CardResponse {
@@ -178,17 +164,13 @@ class CatalogService(
             name = name,
             description = description,
             rarity = rarity,
-            status = status,
             topPower = topPower,
             rightPower = rightPower,
             bottomPower = bottomPower,
             leftPower = leftPower,
-            manaCost = manaCost,
             artworkUrl = artworkUrl,
-            synergyTags = synergyTags.split(",").filter { it.isNotBlank() },
             version = version,
             updatedAt = updatedAt
         )
     }
 }
-

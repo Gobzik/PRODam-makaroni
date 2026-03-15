@@ -1,7 +1,6 @@
 package org.gobziii.catalogservice.application.service
 
 import org.gobziii.catalogservice.domain.model.CardRarity
-import org.gobziii.catalogservice.domain.model.CardStatus
 import org.gobziii.catalogservice.infrastructure.persistence.entity.CardEntity
 import org.gobziii.catalogservice.infrastructure.persistence.repository.CardJpaRepository
 import org.gobziii.catalogservice.presentation.dto.CreateCardRequest
@@ -35,13 +34,10 @@ class CatalogServiceIntegrationTests {
                     name = "City Sprinter",
                     description = "Seed card",
                     rarity = CardRarity.COMMON,
-                    status = CardStatus.ACTIVE,
                     topPower = 5,
                     rightPower = 6,
                     bottomPower = 3,
-                    leftPower = 4,
-                    manaCost = 2,
-                    synergyTags = "SPEED,CITY"
+                    leftPower = 4
                 ),
                 CardEntity(
                     id = "CARD_002",
@@ -49,13 +45,10 @@ class CatalogServiceIntegrationTests {
                     name = "Vault Keeper",
                     description = "Seed card",
                     rarity = CardRarity.COMMON,
-                    status = CardStatus.ACTIVE,
                     topPower = 4,
                     rightPower = 3,
                     bottomPower = 6,
-                    leftPower = 6,
-                    manaCost = 2,
-                    synergyTags = "DEFENSE,BANK"
+                    leftPower = 6
                 )
             )
         )
@@ -97,20 +90,16 @@ class CatalogServiceIntegrationTests {
                 name = "Arena Tactician",
                 description = "Control finisher with strong side values.",
                 rarity = CardRarity.RARE,
-                status = CardStatus.ACTIVE,
                 topPower = 7,
                 rightPower = 6,
                 bottomPower = 7,
-                leftPower = 6,
-                manaCost = 3,
-                synergyTags = listOf("control", "arena")
+                leftPower = 6
             )
         )
 
         assertEquals("CARD_011", created.id)
         assertEquals("CARD_011", created.code)
         assertEquals(1, created.version)
-        assertEquals(listOf("CONTROL", "ARENA"), created.synergyTags)
         assertTrue(cardRepository.findById("CARD_011").isPresent)
     }
 
@@ -125,8 +114,7 @@ class CatalogServiceIntegrationTests {
             topPower = 5,
             rightPower = 5,
             bottomPower = 4,
-            leftPower = 4,
-            manaCost = 2
+            leftPower = 4
         )
 
         val ex = assertThrows(IllegalArgumentException::class.java) {
@@ -146,8 +134,7 @@ class CatalogServiceIntegrationTests {
             topPower = 5,
             rightPower = 5,
             bottomPower = 4,
-            leftPower = 4,
-            manaCost = 2
+            leftPower = 4
         )
 
         val ex = assertThrows(IllegalArgumentException::class.java) {

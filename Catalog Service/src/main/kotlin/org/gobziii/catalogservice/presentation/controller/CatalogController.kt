@@ -14,7 +14,6 @@ import io.swagger.v3.oas.annotations.tags.Tag
 import org.gobziii.catalogservice.application.service.CatalogService
 import org.gobziii.catalogservice.config.CatalogProperties
 import org.gobziii.catalogservice.domain.model.CardRarity
-import org.gobziii.catalogservice.domain.model.CardStatus
 import org.gobziii.catalogservice.presentation.dto.CardResponse
 import org.gobziii.catalogservice.presentation.dto.CreateCardRequest
 import org.gobziii.catalogservice.presentation.dto.ErrorResponse
@@ -77,8 +76,6 @@ class CatalogController(
     fun getCards(
         @Parameter(description = "Фильтр по редкости", example = "COMMON")
         @RequestParam(required = false) rarity: CardRarity?,
-        @Parameter(description = "Фильтр по статусу", example = "ACTIVE")
-        @RequestParam(required = false) status: CardStatus?,
         @Parameter(description = "Поиск по id/name/code", example = "sprinter")
         @RequestParam(required = false) query: String?,
         @Parameter(description = "Лимит выборки", example = "50")
@@ -86,7 +83,7 @@ class CatalogController(
         @Parameter(description = "Смещение", example = "0")
         @RequestParam(defaultValue = "0") @Min(0) offset: Int
     ): List<CardResponse> {
-        return catalogService.listCards(rarity, status, query, limit, offset)
+        return catalogService.listCards(rarity, query, limit, offset)
     }
 
     @GetMapping("/cards/{cardId}")
