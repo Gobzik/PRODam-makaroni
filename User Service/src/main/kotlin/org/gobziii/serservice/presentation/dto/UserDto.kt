@@ -88,3 +88,122 @@ data class AuditEventResponse(
     val createdAt: Instant
 )
 
+@Schema(description = "Профиль игрока для мобильного клиента")
+data class PlayerProfileResponse(
+    @field:Schema(description = "Стабильный numeric ID игрока", example = "78012001")
+    val id: Long,
+    @field:Schema(description = "Имя игрока", example = "Makar")
+    val username: String,
+    @field:Schema(description = "URL аватара", nullable = true, example = "https://cdn.example.com/avatar/7dc8.png")
+    val avatarUrl: String?,
+    @field:Schema(description = "Числовой ранг", example = "8")
+    val rank: Int,
+    @field:Schema(description = "Название ранга", example = "Gold")
+    val rankTitle: String,
+    @field:Schema(description = "Текущий рейтинг", example = "1210")
+    val rating: Int,
+    @field:Schema(description = "Победы", example = "17")
+    val wins: Int,
+    @field:Schema(description = "Поражения", example = "9")
+    val losses: Int,
+    @field:Schema(description = "Win rate в процентах", example = "65.38")
+    val winRate: Float,
+    @field:Schema(description = "Общее число карт в коллекции", example = "24")
+    val totalCards: Int,
+    @field:Schema(description = "Игровая валюта", example = "420")
+    val coins: Int,
+    @field:Schema(description = "Всего сыграно матчей", example = "26")
+    val matchesPlayed: Int
+)
+
+@Schema(description = "Карточка из коллекции игрока")
+data class PlayerCardResponse(
+    @field:Schema(description = "ID карты", example = "CARD_001")
+    val id: String,
+    @field:Schema(description = "Название карты", example = "City Sprinter")
+    val name: String,
+    @field:Schema(description = "Сила сверху", example = "5")
+    val top: Int,
+    @field:Schema(description = "Сила снизу", example = "3")
+    val bottom: Int,
+    @field:Schema(description = "Сила слева", example = "4")
+    val left: Int,
+    @field:Schema(description = "Сила справа", example = "6")
+    val right: Int,
+    @field:Schema(description = "Редкость", example = "COMMON")
+    val rarity: String,
+    @field:Schema(description = "Признак закрытой карты", example = "false")
+    val isLocked: Boolean
+)
+
+@Schema(description = "Колода игрока для мобильного клиента")
+data class PlayerDeckResponse(
+    @field:Schema(description = "Стабильный numeric ID колоды", example = "52719022")
+    val id: Long,
+    @field:Schema(description = "Название колоды", example = "Control Deck")
+    val name: String,
+    @field:Schema(description = "Карты колоды")
+    val cards: List<PlayerCardResponse>
+)
+
+@Schema(description = "Запрос на создание/обновление колоды мобильного клиента")
+data class UpsertPlayerDeckRequest(
+    @field:NotBlank
+    @field:Size(max = 64)
+    @field:Schema(description = "Название колоды", example = "Aggro #1")
+    val name: String,
+    @field:Size(min = 5, max = 5)
+    @field:Schema(description = "Ровно 5 id карт", example = "[\"CARD_001\",\"CARD_002\",\"CARD_003\",\"CARD_004\",\"CARD_005\"]")
+    val cardIds: List<String>
+)
+
+@Schema(description = "Прогресс игрока")
+data class PlayerProgressDetailedResponse(
+    @field:Schema(description = "Уровень", example = "7")
+    val level: Int,
+    @field:Schema(description = "Текущий опыт", example = "340")
+    val experience: Int,
+    @field:Schema(description = "Опыт до следующего уровня", example = "160")
+    val experienceToNext: Int,
+    @field:Schema(description = "Всего матчей", example = "26")
+    val totalMatches: Int,
+    @field:Schema(description = "Win rate в процентах", example = "65.38")
+    val winRate: Float,
+    @field:Schema(description = "Текущая серия побед", example = "3")
+    val currentStreak: Int,
+    @field:Schema(description = "Список достижений")
+    val achievements: List<AchievementResponse>
+)
+
+@Schema(description = "Достижение игрока")
+data class AchievementResponse(
+    @field:Schema(description = "ID достижения", example = "first_win")
+    val id: String,
+    @field:Schema(description = "Заголовок", example = "Первая победа")
+    val title: String,
+    @field:Schema(description = "Описание", example = "Выиграйте первый матч")
+    val description: String,
+    @field:Schema(description = "Признак выполнения", example = "true")
+    val isCompleted: Boolean
+)
+
+@Schema(description = "Друг игрока")
+data class FriendResponse(
+    @field:Schema(description = "Стабильный numeric ID друга", example = "9900177")
+    val id: Long,
+    @field:Schema(description = "Ник друга", example = "alex")
+    val username: String,
+    @field:Schema(description = "URL аватара", nullable = true, example = "https://cdn.example.com/avatar/alex.png")
+    val avatarUrl: String?,
+    @field:Schema(description = "Статус ONLINE | OFFLINE | IN_GAME", example = "ONLINE")
+    val status: String
+)
+
+@Schema(description = "Запрос на добавление друга")
+data class AddFriendRequest(
+    @field:NotBlank
+    @field:Size(max = 64)
+    @field:Schema(description = "Username друга", example = "alex")
+    val username: String
+)
+

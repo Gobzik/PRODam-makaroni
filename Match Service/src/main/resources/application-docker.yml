@@ -55,3 +55,7 @@ springdoc:
   api-docs:
     path: /api-docs
 
+match:
+  catalog:
+    base-url: ${MATCH_CATALOG_BASE_URL:http://catalog-service:8083}
+

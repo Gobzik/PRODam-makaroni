@@ -1,19 +1,34 @@
 package org.gobziii.serservice.application.service
 
 import org.gobziii.serservice.domain.exception.NotFoundException
+import org.gobziii.serservice.domain.exception.ValidationException
 import org.gobziii.serservice.infrastructure.persistence.entity.DeckEntity
+import org.gobziii.serservice.infrastructure.persistence.entity.PlayerFriendEntity
 import org.gobziii.serservice.infrastructure.persistence.repository.CardOwnershipJpaRepository
 import org.gobziii.serservice.infrastructure.persistence.repository.DeckJpaRepository
 import org.gobziii.serservice.infrastructure.persistence.repository.PlayerProgressJpaRepository
+import org.gobziii.serservice.infrastructure.persistence.repository.PlayerFriendJpaRepository
 import org.gobziii.serservice.infrastructure.persistence.repository.UserJpaRepository
+import org.gobziii.serservice.infrastructure.service.CatalogCardDto
+import org.gobziii.serservice.infrastructure.service.CatalogClient
+import org.gobziii.serservice.presentation.dto.AchievementResponse
+import org.gobziii.serservice.presentation.dto.FriendResponse
+import org.gobziii.serservice.presentation.dto.PlayerCardResponse
+import org.gobziii.serservice.presentation.dto.PlayerDeckResponse
+import org.gobziii.serservice.presentation.dto.PlayerProfileResponse
+import org.gobziii.serservice.presentation.dto.PlayerProgressDetailedResponse
 import org.gobziii.serservice.presentation.dto.CardOwnershipResponse
 import org.gobziii.serservice.presentation.dto.DeckResponse
 import org.gobziii.serservice.presentation.dto.ProfileResponse
 import org.gobziii.serservice.presentation.dto.ProgressResponse
 import org.gobziii.serservice.presentation.dto.UpdateProfileRequest
+import org.gobziii.serservice.presentation.dto.UpsertPlayerDeckRequest
 import org.gobziii.serservice.presentation.dto.UpsertDeckRequest
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.time.Duration
+import java.time.Instant
+import kotlin.math.absoluteValue
 
 @Service
 @Transactional
@@ -22,6 +37,8 @@ class UserService(
     private val deckRepository: DeckJpaRepository,
     private val cardsRepository: CardOwnershipJpaRepository,
     private val progressRepository: PlayerProgressJpaRepository,
+    private val friendRepository: PlayerFriendJpaRepository,
+    private val catalogClient: CatalogClient,
     private val auditService: AuditService
 ) {
     fun getProfile(userId: String): ProfileResponse {
@@ -88,6 +105,151 @@ class UserService(
         return target.toResponse()
     }
 
+    fun deleteDeck(userId: String, deckId: String, requestId: String) {
+        val deck = deckRepository.findById(deckId).orElseThrow { NotFoundException("Deck not found") }
+        if (deck.userId != userId) throw NotFoundException("Deck not found")
+        deckRepository.delete(deck)
+        auditService.write(userId, requestId, "DECK_DELETED", mapOf("deckId" to deckId))
+    }
+
+    fun getPlayerProfile(playerId: String): PlayerProfileResponse {
+        val user = userRepository.findById(playerId).orElseThrow { NotFoundException("User not found") }
+        val progress = progressRepository.findById(playerId).orElseThrow { NotFoundException("Progress not found") }
+        val cards = cardsRepository.findByUserId(playerId)
+
+        return PlayerProfileResponse(
+            id = stableNumericId(user.id),
+            username = user.displayName,
+            avatarUrl = user.avatarUrl,
+            rank = progress.level,
+            rankTitle = rankTitle(progress.rating),
+            rating = progress.rating,
+            wins = progress.wins,
+            losses = progress.losses,
+            winRate = calculateWinRate(progress.wins, progress.losses),
+            totalCards = cards.sumOf { it.quantity },
+            coins = progress.coins,
+            matchesPlayed = progress.matchesPlayed
+        )
+    }
+
+    fun getPlayerCards(playerId: String): List<PlayerCardResponse> {
+        val owned = cardsRepository.findByUserId(playerId).associate { it.cardId to it.quantity }
+        val catalogCards = catalogClient.fetchCards(500)
+        if (catalogCards.isNotEmpty()) {
+            return catalogCards.map { card ->
+                card.toPlayerCard(isLocked = (owned[card.id] ?: 0) <= 0)
+            }
+        }
+
+        return owned.keys.sorted().map { cardId ->
+            PlayerCardResponse(
+                id = cardId,
+                name = cardId,
+                top = 5,
+                bottom = 5,
+                left = 5,
+                right = 5,
+                rarity = "COMMON",
+                isLocked = false
+            )
+        }
+    }
+
+    fun getPlayerDecks(playerId: String): List<PlayerDeckResponse> {
+        val cardsById = getPlayerCards(playerId).associateBy { it.id }
+        return deckRepository.findByUserId(playerId).map { deck ->
+            PlayerDeckResponse(
+                id = stableNumericId(deck.id),
+                name = deck.name,
+                cards = deck.cardIds.split(",").filter { it.isNotBlank() }.map { cardId ->
+                    cardsById[cardId] ?: PlayerCardResponse(
+                        id = cardId,
+                        name = cardId,
+                        top = 5,
+                        bottom = 5,
+                        left = 5,
+                        right = 5,
+                        rarity = "COMMON",
+                        isLocked = false
+                    )
+                }
+            )
+        }
+    }
+
+    fun createPlayerDeck(playerId: String, requestId: String, request: UpsertPlayerDeckRequest): PlayerDeckResponse {
+        createDeck(playerId, requestId, UpsertDeckRequest(name = request.name, cardIds = request.cardIds))
+        return getPlayerDecks(playerId).maxByOrNull { it.id } ?: throw NotFoundException("Deck not found")
+    }
+
+    fun updatePlayerDeck(playerId: String, deckNumericId: Long, requestId: String, request: UpsertPlayerDeckRequest): PlayerDeckResponse {
+        val internalDeckId = resolveDeckIdByNumeric(playerId, deckNumericId)
+        updateDeck(playerId, internalDeckId, requestId, UpsertDeckRequest(name = request.name, cardIds = request.cardIds))
+        return getPlayerDecks(playerId).firstOrNull { it.id == deckNumericId } ?: throw NotFoundException("Deck not found")
+    }
+
+    fun deletePlayerDeck(playerId: String, deckNumericId: Long, requestId: String) {
+        val internalDeckId = resolveDeckIdByNumeric(playerId, deckNumericId)
+        deleteDeck(playerId, internalDeckId, requestId)
+    }
+
+    fun getPlayerProgress(playerId: String): PlayerProgressDetailedResponse {
+        val progress = progressRepository.findById(playerId).orElseThrow { NotFoundException("Progress not found") }
+        val experienceToNext = ((progress.level * 100) - progress.experience).coerceAtLeast(0)
+        return PlayerProgressDetailedResponse(
+            level = progress.level,
+            experience = progress.experience,
+            experienceToNext = experienceToNext,
+            totalMatches = progress.matchesPlayed,
+            winRate = calculateWinRate(progress.wins, progress.losses),
+            currentStreak = progress.currentStreak,
+            achievements = buildAchievements(progress.wins, progress.matchesPlayed, progress.currentStreak)
+        )
+    }
+
+    fun getFriends(playerId: String): List<FriendResponse> {
+        val links = friendRepository.findByPlayerId(playerId)
+        val friendsById = userRepository.findByIdIn(links.map { it.friendId }).associateBy { it.id }
+        return links.mapNotNull { link ->
+            val friend = friendsById[link.friendId] ?: return@mapNotNull null
+            FriendResponse(
+                id = stableNumericId(friend.id),
+                username = friend.displayName,
+                avatarUrl = friend.avatarUrl,
+                status = resolveFriendStatus(friend.lastLoginAt)
+            )
+        }
+    }
+
+    fun addFriend(playerId: String, username: String): FriendResponse {
+        val user = userRepository.findById(playerId).orElseThrow { NotFoundException("User not found") }
+        val target = userRepository.findFirstByDisplayNameIgnoreCase(username)
+            .orElseThrow { NotFoundException("Friend not found") }
+
+        if (target.id == user.id) {
+            throw ValidationException("Cannot add yourself as friend")
+        }
+        if (!friendRepository.existsByPlayerIdAndFriendId(playerId, target.id)) {
+            friendRepository.save(PlayerFriendEntity(playerId = playerId, friendId = target.id))
+        }
+
+        return FriendResponse(
+            id = stableNumericId(target.id),
+            username = target.displayName,
+            avatarUrl = target.avatarUrl,
+            status = resolveFriendStatus(target.lastLoginAt)
+        )
+    }
+
+    fun removeFriend(playerId: String, friendNumericId: Long) {
+        val friendId = friendRepository.findByPlayerId(playerId)
+            .firstOrNull { stableNumericId(it.friendId) == friendNumericId }
+            ?.friendId
+            ?: throw NotFoundException("Friend not found")
+        friendRepository.deleteByPlayerIdAndFriendId(playerId, friendId)
+    }
+
     private fun DeckEntity.toResponse(): DeckResponse {
         return DeckResponse(
             id = id,
@@ -95,6 +257,59 @@ class UserService(
             cardIds = cardIds.split(",").filter { it.isNotBlank() },
             isActive = isActive
         )
+    }
+
+    private fun CatalogCardDto.toPlayerCard(isLocked: Boolean): PlayerCardResponse {
+        return PlayerCardResponse(
+            id = id,
+            name = name,
+            top = topPower,
+            bottom = bottomPower,
+            left = leftPower,
+            right = rightPower,
+            rarity = rarity,
+            isLocked = isLocked
+        )
+    }
+
+    private fun calculateWinRate(wins: Int, losses: Int): Float {
+        val total = wins + losses
+        if (total == 0) return 0.0f
+        return ((wins * 10000.0f) / total).toInt() / 100.0f
+    }
+
+    private fun rankTitle(rating: Int): String {
+        return when {
+            rating >= 1800 -> "Diamond"
+            rating >= 1500 -> "Platinum"
+            rating >= 1300 -> "Gold"
+            rating >= 1100 -> "Silver"
+            else -> "Bronze"
+        }
+    }
+
+    private fun resolveDeckIdByNumeric(playerId: String, deckNumericId: Long): String {
+        return deckRepository.findByUserId(playerId)
+            .firstOrNull { stableNumericId(it.id) == deckNumericId }
+            ?.id
+            ?: throw NotFoundException("Deck not found")
+    }
+
+    private fun buildAchievements(wins: Int, matchesPlayed: Int, currentStreak: Int): List<AchievementResponse> {
+        return listOf(
+            AchievementResponse("first_win", "Первая победа", "Выиграйте первый матч", wins >= 1),
+            AchievementResponse("veteran_10", "Ветеран", "Сыграйте 10 матчей", matchesPlayed >= 10),
+            AchievementResponse("streak_3", "На серии", "Соберите серию из 3 побед", currentStreak >= 3)
+        )
+    }
+
+    private fun resolveFriendStatus(lastLoginAt: Instant?): String {
+        if (lastLoginAt == null) return "OFFLINE"
+        return if (Duration.between(lastLoginAt, Instant.now()).toMinutes() <= 5) "ONLINE" else "OFFLINE"
+    }
+
+    private fun stableNumericId(value: String): Long {
+        return value.hashCode().toLong().absoluteValue + 1L
     }
 }
 

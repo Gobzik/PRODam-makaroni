@@ -20,6 +20,16 @@ class PlayerProgressEntity(
     var level: Int = 1,
     @Column(nullable = false)
     var experience: Int = 0,
+    @Column(nullable = false)
+    var wins: Int = 0,
+    @Column(nullable = false)
+    var losses: Int = 0,
+    @Column(name = "matches_played", nullable = false)
+    var matchesPlayed: Int = 0,
+    @Column(name = "current_streak", nullable = false)
+    var currentStreak: Int = 0,
+    @Column(nullable = false)
+    var coins: Int = 0,
     @Column(name = "updated_at", nullable = false)
     var updatedAt: Instant = Instant.now()
 ) {
@@ -28,6 +38,11 @@ class PlayerProgressEntity(
         rating = 1000,
         level = 1,
         experience = 0,
+        wins = 0,
+        losses = 0,
+        matchesPlayed = 0,
+        currentStreak = 0,
+        coins = 0,
         updatedAt = Instant.EPOCH
     )
 

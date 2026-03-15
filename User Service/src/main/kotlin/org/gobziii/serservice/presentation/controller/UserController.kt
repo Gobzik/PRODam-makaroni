@@ -14,9 +14,16 @@ import org.gobziii.serservice.application.service.UserService
 import org.gobziii.serservice.presentation.dto.CardOwnershipResponse
 import org.gobziii.serservice.presentation.dto.DeckResponse
 import org.gobziii.serservice.presentation.dto.ErrorResponse
+import org.gobziii.serservice.presentation.dto.AddFriendRequest
+import org.gobziii.serservice.presentation.dto.FriendResponse
+import org.gobziii.serservice.presentation.dto.PlayerCardResponse
+import org.gobziii.serservice.presentation.dto.PlayerDeckResponse
+import org.gobziii.serservice.presentation.dto.PlayerProfileResponse
+import org.gobziii.serservice.presentation.dto.PlayerProgressDetailedResponse
 import org.gobziii.serservice.presentation.dto.ProfileResponse
 import org.gobziii.serservice.presentation.dto.ProgressResponse
 import org.gobziii.serservice.presentation.dto.UpdateProfileRequest
+import org.gobziii.serservice.presentation.dto.UpsertPlayerDeckRequest
 import org.gobziii.serservice.presentation.dto.UpsertDeckRequest
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.*
@@ -204,6 +211,160 @@ class UserController(
     ): ResponseEntity<DeckResponse> {
         val requestId = requestIdHeader ?: UUID.randomUUID().toString()
         return ResponseEntity.ok(userService.activateDeck(userId, deckId, requestId))
+    }
+
+    @DeleteMapping("/decks/{deckId}")
+    @Operation(summary = "Удалить колоду", description = "Удаляет колоду пользователя по internal deckId")
+    @ApiResponses(
+        value = [
+            ApiResponse(responseCode = "204", description = "Колода удалена"),
+            ApiResponse(responseCode = "401", description = "Проблема с access token", content = [Content(schema = Schema(implementation = ErrorResponse::class))]),
+            ApiResponse(responseCode = "404", description = "Колода не найдена", content = [Content(schema = Schema(implementation = ErrorResponse::class))])
+        ]
+    )
+    fun deleteDeck(
+        @Parameter(hidden = true) @RequestAttribute("userId") userId: String,
+        @PathVariable deckId: String,
+        @RequestHeader(name = "X-Request-Id", required = false) requestIdHeader: String?
+    ): ResponseEntity<Void> {
+        val requestId = requestIdHeader ?: UUID.randomUUID().toString()
+        userService.deleteDeck(userId, deckId, requestId)
+        return ResponseEntity.noContent().build()
+    }
+
+    @GetMapping("/players/{playerId}")
+    @Operation(summary = "Получить профиль игрока", description = "Mobile endpoint профиля игрока")
+    @ApiResponses(
+        value = [
+            ApiResponse(responseCode = "200", description = "Профиль игрока", content = [Content(schema = Schema(implementation = PlayerProfileResponse::class))]),
+            ApiResponse(responseCode = "401", description = "Проблема с access token", content = [Content(schema = Schema(implementation = ErrorResponse::class))]),
+            ApiResponse(responseCode = "403", description = "Нет доступа к чужому профилю", content = [Content(schema = Schema(implementation = ErrorResponse::class))]),
+            ApiResponse(responseCode = "404", description = "Игрок не найден", content = [Content(schema = Schema(implementation = ErrorResponse::class))])
+        ]
+    )
+    fun getPlayerProfile(
+        @PathVariable playerId: String,
+        @Parameter(hidden = true) @RequestAttribute("userId") userId: String
+    ): ResponseEntity<PlayerProfileResponse> {
+        requireSelfAccess(playerId, userId)
+        return ResponseEntity.ok(userService.getPlayerProfile(playerId))
+    }
+
+    @GetMapping("/players/{playerId}/cards")
+    @Operation(summary = "Получить коллекцию игрока", description = "Возвращает расширенные данные карт для mobile")
+    @ApiResponses(
+        value = [
+            ApiResponse(responseCode = "200", description = "Коллекция игрока", content = [Content(schema = Schema(implementation = PlayerCardResponse::class))]),
+            ApiResponse(responseCode = "401", description = "Проблема с access token", content = [Content(schema = Schema(implementation = ErrorResponse::class))]),
+            ApiResponse(responseCode = "403", description = "Нет доступа к чужой коллекции", content = [Content(schema = Schema(implementation = ErrorResponse::class))])
+        ]
+    )
+    fun getPlayerCards(
+        @PathVariable playerId: String,
+        @Parameter(hidden = true) @RequestAttribute("userId") userId: String
+    ): ResponseEntity<List<PlayerCardResponse>> {
+        requireSelfAccess(playerId, userId)
+        return ResponseEntity.ok(userService.getPlayerCards(playerId))
+    }
+
+    @GetMapping("/players/{playerId}/decks")
+    @Operation(summary = "Получить колоды игрока", description = "Возвращает колоды игрока в mobile-формате")
+    fun getPlayerDecks(
+        @PathVariable playerId: String,
+        @Parameter(hidden = true) @RequestAttribute("userId") userId: String
+    ): ResponseEntity<List<PlayerDeckResponse>> {
+        requireSelfAccess(playerId, userId)
+        return ResponseEntity.ok(userService.getPlayerDecks(playerId))
+    }
+
+    @PostMapping("/players/{playerId}/decks")
+    @Operation(summary = "Создать колоду игрока", description = "Mobile endpoint создания колоды")
+    fun createPlayerDeck(
+        @PathVariable playerId: String,
+        @Parameter(hidden = true) @RequestAttribute("userId") userId: String,
+        @RequestHeader(name = "X-Request-Id", required = false) requestIdHeader: String?,
+        @Valid @RequestBody request: UpsertPlayerDeckRequest
+    ): ResponseEntity<PlayerDeckResponse> {
+        requireSelfAccess(playerId, userId)
+        val requestId = requestIdHeader ?: UUID.randomUUID().toString()
+        return ResponseEntity.ok(userService.createPlayerDeck(playerId, requestId, request))
+    }
+
+    @PutMapping("/players/{playerId}/decks/{deckId}")
+    @Operation(summary = "Обновить колоду игрока", description = "Mobile endpoint обновления колоды по numeric deckId")
+    fun updatePlayerDeck(
+        @PathVariable playerId: String,
+        @PathVariable deckId: Long,
+        @Parameter(hidden = true) @RequestAttribute("userId") userId: String,
+        @RequestHeader(name = "X-Request-Id", required = false) requestIdHeader: String?,
+        @Valid @RequestBody request: UpsertPlayerDeckRequest
+    ): ResponseEntity<PlayerDeckResponse> {
+        requireSelfAccess(playerId, userId)
+        val requestId = requestIdHeader ?: UUID.randomUUID().toString()
+        return ResponseEntity.ok(userService.updatePlayerDeck(playerId, deckId, requestId, request))
+    }
+
+    @DeleteMapping("/players/{playerId}/decks/{deckId}")
+    @Operation(summary = "Удалить колоду игрока", description = "Mobile endpoint удаления колоды по numeric deckId")
+    fun deletePlayerDeck(
+        @PathVariable playerId: String,
+        @PathVariable deckId: Long,
+        @Parameter(hidden = true) @RequestAttribute("userId") userId: String,
+        @RequestHeader(name = "X-Request-Id", required = false) requestIdHeader: String?
+    ): ResponseEntity<Void> {
+        requireSelfAccess(playerId, userId)
+        val requestId = requestIdHeader ?: UUID.randomUUID().toString()
+        userService.deletePlayerDeck(playerId, deckId, requestId)
+        return ResponseEntity.noContent().build()
+    }
+
+    @GetMapping("/players/{playerId}/progress")
+    @Operation(summary = "Получить прогресс игрока", description = "Mobile endpoint прогресса и достижений")
+    fun getPlayerProgress(
+        @PathVariable playerId: String,
+        @Parameter(hidden = true) @RequestAttribute("userId") userId: String
+    ): ResponseEntity<PlayerProgressDetailedResponse> {
+        requireSelfAccess(playerId, userId)
+        return ResponseEntity.ok(userService.getPlayerProgress(playerId))
+    }
+
+    @GetMapping("/players/{playerId}/friends")
+    @Operation(summary = "Получить друзей", description = "Возвращает список друзей игрока")
+    fun getFriends(
+        @PathVariable playerId: String,
+        @Parameter(hidden = true) @RequestAttribute("userId") userId: String
+    ): ResponseEntity<List<FriendResponse>> {
+        requireSelfAccess(playerId, userId)
+        return ResponseEntity.ok(userService.getFriends(playerId))
+    }
+
+    @PostMapping("/players/{playerId}/friends")
+    @Operation(summary = "Добавить друга", description = "Добавляет друга по username")
+    fun addFriend(
+        @PathVariable playerId: String,
+        @Parameter(hidden = true) @RequestAttribute("userId") userId: String,
+        @Valid @RequestBody request: AddFriendRequest
+    ): ResponseEntity<FriendResponse> {
+        requireSelfAccess(playerId, userId)
+        return ResponseEntity.ok(userService.addFriend(playerId, request.username))
+    }
+
+    @DeleteMapping("/players/{playerId}/friends/{friendId}")
+    @Operation(summary = "Удалить друга", description = "Удаляет друга игрока по numeric friendId")
+    fun deleteFriend(
+        @PathVariable playerId: String,
+        @PathVariable friendId: Long,
+        @Parameter(hidden = true) @RequestAttribute("userId") userId: String
+    ): ResponseEntity<Void> {
+        requireSelfAccess(playerId, userId)
+        userService.removeFriend(playerId, friendId)
+        return ResponseEntity.noContent().build()
+    }
+
+    private fun requireSelfAccess(pathPlayerId: String, authUserId: String) {
+        if (pathPlayerId != authUserId) {
+            throw org.gobziii.serservice.domain.exception.ForbiddenException("Access denied for playerId=$pathPlayerId")
+        }
     }
 }
 

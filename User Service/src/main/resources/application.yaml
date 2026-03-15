@@ -52,6 +52,8 @@ springdoc:
     enabled: true
 
 users:
+  catalog:
+    base-url: "http://localhost:8083"
   auth:
     jwt-secret: "replace-this-with-at-least-32-characters-secret"
     access-ttl-seconds: 900
