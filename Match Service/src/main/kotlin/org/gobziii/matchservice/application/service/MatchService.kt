@@ -26,13 +26,15 @@ import kotlin.random.Random
 class MatchService(
     private val matchRepository: MatchRepository,
     private val matchmakingQueue: MatchmakingQueue,
-    private val messagePublisher: MessagePublisher
+    private val messagePublisher: MessagePublisher,
+    private val botMatchService: BotMatchService
 ) : MatchUseCase {
 
     companion object {
         private const val DECK_SIZE = 5
         private const val BOARD_SIZE = 9
         private const val TURN_TIMEOUT_SECONDS = 60L
+        private const val BOT_WAIT_TIMEOUT_SECONDS = 30 * 60L
     }
 
     private val logger = LoggerFactory.getLogger(javaClass)
@@ -296,6 +298,26 @@ class MatchService(
                     matchRepository.update(updated)
                 }
             }
+    }
+
+    fun processLongWaitingPlayersForBot() {
+        val timeoutBoundary = Instant.now().minusSeconds(BOT_WAIT_TIMEOUT_SECONDS)
+        val expiredRequests = matchmakingQueue.findQueuedBefore(timeoutBoundary)
+
+        expiredRequests.forEach { request ->
+            if (matchRepository.findActiveMatches(request.playerId).isNotEmpty()) {
+                matchmakingQueue.removeFromQueue(request.playerId)
+                return@forEach
+            }
+
+            val removed = matchmakingQueue.removeFromQueue(request.playerId)
+            if (!removed) {
+                return@forEach
+            }
+
+            val matchId = botMatchService.createBotMatch(request)
+            logger.info("Player {} waited too long, created bot match {}", request.playerId, matchId)
+        }
     }
 
     private fun handleTurnTimeout(matchId: String, now: Instant) {

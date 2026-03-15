@@ -18,3 +18,6 @@ class MatchmakingException(message: String) : MatchException(message)
 
 // Generic operation exception for match-related invalid operations (e.g. canceling a finished match)
 class MatchOperationException(message: String) : MatchException(message)
+
+class UnauthorizedException(message: String) : MatchException(message)
+

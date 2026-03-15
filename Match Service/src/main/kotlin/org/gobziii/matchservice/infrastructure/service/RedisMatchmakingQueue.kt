@@ -17,7 +17,8 @@ class RedisMatchmakingQueue(
     companion object {
         private const val QUEUE_KEY = "matchmaking:queue"
         private const val PLAYER_INDEX_KEY = "matchmaking:players"
-        private const val MMP_RANGE = 100
+        private const val MMR_RANGE = 50
+        private val QUEUE_TTL = Duration.ofHours(2)
     }
 
     override fun addToQueue(request: MatchmakingRequest) {
@@ -31,8 +32,8 @@ class RedisMatchmakingQueue(
         // Индексируем по playerId для быстрого удаления
         redisTemplate.opsForHash<String, String>().put(PLAYER_INDEX_KEY, request.playerId, requestJson)
 
-        redisTemplate.expire(QUEUE_KEY, Duration.ofMinutes(5))
-        redisTemplate.expire(PLAYER_INDEX_KEY, Duration.ofMinutes(5))
+        redisTemplate.expire(QUEUE_KEY, QUEUE_TTL)
+        redisTemplate.expire(PLAYER_INDEX_KEY, QUEUE_TTL)
     }
 
     override fun removeFromQueue(playerId: String): Boolean {
@@ -48,25 +49,37 @@ class RedisMatchmakingQueue(
     }
 
     override fun findOpponent(request: MatchmakingRequest): MatchmakingRequest? {
-        val minMmr = (request.mmr - MMP_RANGE).coerceAtLeast(0)
-        val maxMmr = request.mmr + MMP_RANGE
+        val minMmr = (request.mmr - MMR_RANGE).coerceAtLeast(0)
+        val maxMmr = request.mmr + MMR_RANGE
 
-        val candidateds = redisTemplate.opsForZSet()
+        val candidates = redisTemplate.opsForZSet()
             .rangeByScore(QUEUE_KEY, minMmr.toDouble(), maxMmr.toDouble())
+            .orEmpty()
+            .mapNotNull { candidateJson ->
+                runCatching { objectMapper.readValue(candidateJson, MatchmakingRequest::class.java) }.getOrNull()
+            }
+            .filter { it.playerId != request.playerId }
 
-        if (candidateds.isNullOrEmpty()) {
+        if (candidates.isEmpty()) {
             return null
         }
 
-        for (candidateJson in candidateds) {
-            val candidate = objectMapper
-                .readValue(candidateJson, MatchmakingRequest::class.java)
-            if (candidate.playerId != request.playerId) {
-                return candidate
-            }
-        }
+        return candidates.minWithOrNull(
+            compareBy<MatchmakingRequest> { kotlin.math.abs(it.mmr - request.mmr) }
+                .thenBy { it.timestamp }
+        )
+    }
 
-        return null
+    override fun findQueuedBefore(threshold: java.time.Instant, limit: Int): List<MatchmakingRequest> {
+        return redisTemplate.opsForZSet()
+            .range(QUEUE_KEY, 0, -1)
+            .orEmpty()
+            .asSequence()
+            .mapNotNull { value -> runCatching { objectMapper.readValue(value, MatchmakingRequest::class.java) }.getOrNull() }
+            .filter { !it.timestamp.isAfter(threshold) }
+            .sortedBy { it.timestamp }
+            .take(limit)
+            .toList()
     }
 
     override fun getQueueSize(): Int {

@@ -22,7 +22,7 @@ class MatchServiceLogicTest {
     @Test
     fun `cancelMatchmaking removes player from queue`() {
         val queue = FakeMatchmakingQueue().apply { addPlayer("p1") }
-        val service = MatchService(FakeMatchRepository(), queue, NoopPublisher())
+        val service = MatchService(FakeMatchRepository(), queue, NoopPublisher(), FakeBotMatchService())
 
         assertTrue(service.cancelMatchmaking("p1"))
         assertFalse(service.cancelMatchmaking("p1"))
@@ -30,7 +30,7 @@ class MatchServiceLogicTest {
 
     @Test
     fun `findMatch rejects deck that is not exactly five cards`() {
-        val service = MatchService(FakeMatchRepository(), FakeMatchmakingQueue(), NoopPublisher())
+        val service = MatchService(FakeMatchRepository(), FakeMatchmakingQueue(), NoopPublisher(), FakeBotMatchService())
 
         assertThrows(MatchmakingException::class.java) {
             service.findMatch(
@@ -47,7 +47,7 @@ class MatchServiceLogicTest {
     @Test
     fun `makeMove rejects board position outside 3x3 range`() {
         val repo = FakeMatchRepository()
-        val service = MatchService(repo, FakeMatchmakingQueue(), NoopPublisher())
+        val service = MatchService(repo, FakeMatchmakingQueue(), NoopPublisher(), FakeBotMatchService())
 
         repo.save(
             Match(
@@ -73,7 +73,7 @@ class MatchServiceLogicTest {
     @Test
     fun `match finishes on ninth move and result is based on occupied cells`() {
         val repo = FakeMatchRepository()
-        val service = MatchService(repo, FakeMatchmakingQueue(), NoopPublisher())
+        val service = MatchService(repo, FakeMatchmakingQueue(), NoopPublisher(), FakeBotMatchService())
 
         val moves = mutableListOf(
             Move(playerId = "p1", cardId = "a", position = 0),
@@ -113,7 +113,7 @@ class MatchServiceLogicTest {
     @Test
     fun `duplicate moveId with same payload is idempotent`() {
         val repo = FakeMatchRepository()
-        val service = MatchService(repo, FakeMatchmakingQueue(), NoopPublisher())
+        val service = MatchService(repo, FakeMatchmakingQueue(), NoopPublisher(), FakeBotMatchService())
 
         repo.save(
             Match(
@@ -142,7 +142,7 @@ class MatchServiceLogicTest {
     @Test
     fun `expired turn deadline finishes match by technical defeat`() {
         val repo = FakeMatchRepository()
-        val service = MatchService(repo, FakeMatchmakingQueue(), NoopPublisher())
+        val service = MatchService(repo, FakeMatchmakingQueue(), NoopPublisher(), FakeBotMatchService())
 
         repo.save(
             Match(
@@ -164,6 +164,29 @@ class MatchServiceLogicTest {
         assertEquals(MatchStatus.FINISHED, finished.status)
         assertEquals(MatchResult.PLAYER2_WIN, finished.result)
         assertEquals(null, finished.turnDeadlineAt)
+    }
+
+    @Test
+    fun `queued player older than 30 minutes gets bot match`() {
+        val repo = FakeMatchRepository()
+        val queue = FakeMatchmakingQueue()
+        val botMatchService = FakeBotMatchService()
+        val service = MatchService(repo, queue, NoopPublisher(), botMatchService)
+
+        queue.queuedBefore = listOf(
+            MatchmakingRequest(
+                playerId = "p1",
+                deckId = "d1",
+                deckCards = listOf("a", "b", "c", "d", "e"),
+                mmr = 1000,
+                timestamp = Instant.now().minusSeconds(31 * 60)
+            )
+        )
+
+        service.processLongWaitingPlayersForBot()
+
+        assertTrue(queue.removedPlayers.contains("p1"))
+        assertEquals(listOf("p1"), botMatchService.createdForPlayers)
     }
 }
 
@@ -211,6 +234,8 @@ private class FakeMatchRepository : MatchRepository {
 
 private class FakeMatchmakingQueue : MatchmakingQueue {
     private val players = mutableSetOf<String>()
+    var queuedBefore: List<MatchmakingRequest> = emptyList()
+    val removedPlayers = mutableListOf<String>()
 
     fun addPlayer(playerId: String) {
         players.add(playerId)
@@ -219,8 +244,12 @@ private class FakeMatchmakingQueue : MatchmakingQueue {
     override fun addToQueue(request: MatchmakingRequest) {
         players.add(request.playerId)
     }
-    override fun removeFromQueue(playerId: String): Boolean = players.remove(playerId)
+    override fun removeFromQueue(playerId: String): Boolean {
+        removedPlayers.add(playerId)
+        return players.remove(playerId) || queuedBefore.any { it.playerId == playerId }
+    }
     override fun findOpponent(request: MatchmakingRequest): MatchmakingRequest? = null
+    override fun findQueuedBefore(threshold: Instant, limit: Int): List<MatchmakingRequest> = queuedBefore
     override fun getQueueSize(): Int = players.size
     override fun clearQueue() = players.clear()
 }
@@ -230,6 +259,15 @@ private class NoopPublisher : MessagePublisher {
     override fun publishMoveMade(matchId: String, move: Any) = Unit
     override fun publishMatchFinished(matchId: String, result: Any) = Unit
     override fun publishError(playerId: String, error: String) = Unit
+}
+
+private class FakeBotMatchService : BotMatchService(FakeMatchRepository(), NoopPublisher(), TripleTriadBotClient("http://localhost:65535")) {
+    val createdForPlayers = mutableListOf<String>()
+
+    override fun createBotMatch(request: MatchmakingRequest): String {
+        createdForPlayers.add(request.playerId)
+        return "bot-${request.playerId}"
+    }
 }
 
 

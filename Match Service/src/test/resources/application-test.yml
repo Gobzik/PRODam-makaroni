@@ -24,3 +24,8 @@ management:
   health:
     redis:
       enabled: false
+
+users:
+  auth:
+    jwt-secret: test-secret-key-test-secret-key-32b
+

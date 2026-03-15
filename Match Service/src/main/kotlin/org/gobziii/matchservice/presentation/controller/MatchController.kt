@@ -1,6 +1,7 @@
 package org.gobziii.matchservice.presentation.controller
 
 import io.swagger.v3.oas.annotations.Operation
+import io.swagger.v3.oas.annotations.Parameter
 import io.swagger.v3.oas.annotations.media.Content
 import io.swagger.v3.oas.annotations.media.Schema
 import io.swagger.v3.oas.annotations.responses.ApiResponse
@@ -8,6 +9,7 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses
 import io.swagger.v3.oas.annotations.security.SecurityRequirement
 import io.swagger.v3.oas.annotations.tags.Tag
 import org.gobziii.matchservice.application.service.MatchCatalogCardService
+import org.gobziii.matchservice.application.service.MatchDeckResolverService
 import org.gobziii.matchservice.application.service.MatchResultPersistenceService
 import org.gobziii.matchservice.application.port.input.MatchUseCase
 import org.gobziii.matchservice.domain.model.MatchmakingRequest
@@ -28,6 +30,7 @@ import java.time.Instant
 class MatchController(
     private val matchUseCase: MatchUseCase,
     private val catalogCardService: MatchCatalogCardService,
+    private val matchDeckResolverService: MatchDeckResolverService,
     private val matchResultPersistenceService: MatchResultPersistenceService
 ) {
 
@@ -40,13 +43,16 @@ class MatchController(
         ]
     )
     fun findMatch(
-        @RequestHeader("X-Player-Id") playerId: String,
+        @Parameter(hidden = true) @RequestAttribute("userId") playerId: String,
+        @RequestHeader("Authorization") authorizationHeader: String,
         @RequestBody request: MatchRequestDTO
     ): ResponseEntity<MatchmakingResponseDTO> {
+        val resolvedDeckCards = matchDeckResolverService.resolveDeckCards(request.deckId, authorizationHeader)
+
         val matchmakingRequest = MatchmakingRequest(
             playerId = playerId,
             deckId = request.deckId,
-            deckCards = request.deckCards,
+            deckCards = resolvedDeckCards,
             mmr = request.mmr ?: 1000,
             timestamp = Instant.now()
         )
@@ -74,7 +80,7 @@ class MatchController(
 
     @DeleteMapping("/matchmaking")
     @Operation(summary = "Отменить поиск матча", description = "Удаляет игрока из очереди матчмейкинга")
-    fun cancelMatchmaking(@RequestHeader("X-Player-Id") playerId: String): ResponseEntity<CancelMatchmakingResponseDTO> {
+    fun cancelMatchmaking(@Parameter(hidden = true) @RequestAttribute("userId") playerId: String): ResponseEntity<CancelMatchmakingResponseDTO> {
         val canceled = matchUseCase.cancelMatchmaking(playerId)
         return ResponseEntity.ok(
             CancelMatchmakingResponseDTO(
@@ -108,8 +114,8 @@ class MatchController(
         return ResponseEntity.ok(toResponse(match))
     }
 
-    @GetMapping("/active/{playerId}")
-    fun getActiveMatches(@PathVariable playerId: String): ResponseEntity<List<MatchResponseDTO>> {
+    @GetMapping("/active")
+    fun getActiveMatches(@Parameter(hidden = true) @RequestAttribute("userId") playerId: String): ResponseEntity<List<MatchResponseDTO>> {
         val matches = matchUseCase.getPlayerActiveMatches(playerId)
         return ResponseEntity.ok(matches.map { toResponse(it) })
     }
