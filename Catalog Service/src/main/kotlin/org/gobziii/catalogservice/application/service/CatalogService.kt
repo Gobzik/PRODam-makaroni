@@ -15,6 +15,7 @@ import org.gobziii.catalogservice.infrastructure.persistence.repository.CardJpaR
 import org.gobziii.catalogservice.infrastructure.persistence.repository.CardSpecifications
 import org.gobziii.catalogservice.infrastructure.persistence.repository.CardVersionJpaRepository
 import org.gobziii.catalogservice.presentation.dto.CardResponse
+import org.gobziii.catalogservice.presentation.dto.CreateCardRequest
 import org.gobziii.catalogservice.presentation.dto.PatchCardRequest
 import org.gobziii.catalogservice.presentation.exception.NotFoundException
 import org.springframework.data.domain.PageRequest
@@ -32,6 +33,51 @@ class CatalogService(
     private val rarityRules: RarityRules,
     private val synergyRules: SynergyRules
 ) {
+    @Transactional
+    fun createCard(request: CreateCardRequest): CardResponse {
+        val cardId = request.id.trim()
+        val cardCode = request.code.trim()
+        if (cardRepository.existsById(cardId)) {
+            throw IllegalArgumentException("Card with id $cardId already exists")
+        }
+        if (cardRepository.findByCode(cardCode) != null) {
+            throw IllegalArgumentException("Card with code $cardCode already exists")
+        }
+
+        val normalizedTags = synergyRules.normalizeAndValidate(request.synergyTags)
+        val card = CardEntity(
+            id = cardId,
+            code = cardCode,
+            name = request.name.trim(),
+            description = request.description.trim(),
+            rarity = request.rarity,
+            status = request.status,
+            topPower = request.topPower,
+            rightPower = request.rightPower,
+            bottomPower = request.bottomPower,
+            leftPower = request.leftPower,
+            manaCost = request.manaCost,
+            artworkUrl = request.artworkUrl?.trim()?.ifBlank { null },
+            synergyTags = normalizedTags.joinToString(",")
+        )
+        validateCard(card)
+
+        val saved = cardRepository.save(card)
+        val snapshot = objectMapper.writeValueAsString(saved.toResponse())
+        cardVersionRepository.save(
+            CardVersionEntity(
+                cardId = saved.id,
+                version = saved.version,
+                snapshot = snapshot
+            )
+        )
+
+        val response = saved.toResponse()
+        cacheService.evictByCardId(saved.id)
+        cacheService.putCard(response)
+        return response
+    }
+
     @Transactional
     fun listCards(
         rarity: CardRarity?,

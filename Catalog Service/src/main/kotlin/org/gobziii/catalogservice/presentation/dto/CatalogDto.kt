@@ -26,6 +26,41 @@ data class CardResponse(
     val updatedAt: Instant
 )
 
+data class CreateCardRequest(
+    @field:NotBlank
+    @field:Size(max = 64)
+    val id: String,
+    @field:NotBlank
+    @field:Size(max = 64)
+    val code: String,
+    @field:NotBlank
+    @field:Size(max = 128)
+    val name: String,
+    @field:NotBlank
+    @field:Size(max = 2000)
+    val description: String,
+    val rarity: CardRarity,
+    val status: CardStatus = CardStatus.ACTIVE,
+    @field:Min(1)
+    @field:Max(10)
+    val topPower: Int,
+    @field:Min(1)
+    @field:Max(10)
+    val rightPower: Int,
+    @field:Min(1)
+    @field:Max(10)
+    val bottomPower: Int,
+    @field:Min(1)
+    @field:Max(10)
+    val leftPower: Int,
+    @field:Min(0)
+    @field:Max(20)
+    val manaCost: Int,
+    @field:Size(max = 512)
+    val artworkUrl: String? = null,
+    val synergyTags: List<String> = emptyList()
+)
+
 data class PatchCardRequest(
     @field:Size(max = 128)
     val name: String? = null,

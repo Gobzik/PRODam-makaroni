@@ -16,17 +16,21 @@ import org.gobziii.catalogservice.config.CatalogProperties
 import org.gobziii.catalogservice.domain.model.CardRarity
 import org.gobziii.catalogservice.domain.model.CardStatus
 import org.gobziii.catalogservice.presentation.dto.CardResponse
+import org.gobziii.catalogservice.presentation.dto.CreateCardRequest
 import org.gobziii.catalogservice.presentation.dto.ErrorResponse
 import org.gobziii.catalogservice.presentation.dto.PatchCardRequest
 import org.gobziii.catalogservice.presentation.exception.ForbiddenException
+import org.springframework.http.HttpStatus
 import org.springframework.validation.annotation.Validated
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PatchMapping
 import org.springframework.web.bind.annotation.PathVariable
+import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestHeader
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
+import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
 
 @RestController
@@ -37,6 +41,31 @@ class CatalogController(
     private val catalogService: CatalogService,
     private val catalogProperties: CatalogProperties
 ) {
+    @PostMapping("/admin/cards")
+    @ResponseStatus(HttpStatus.CREATED)
+    @Operation(
+        summary = "Создание карты (admin)",
+        description = "Внутренний endpoint для добавления новой карточки в каталог",
+        security = [SecurityRequirement(name = "internalToken")]
+    )
+    @ApiResponses(
+        value = [
+            ApiResponse(responseCode = "201", description = "Карта создана", content = [Content(schema = Schema(implementation = CardResponse::class))]),
+            ApiResponse(responseCode = "400", description = "Ошибка валидации", content = [Content(schema = Schema(implementation = ErrorResponse::class))]),
+            ApiResponse(responseCode = "403", description = "Неверный internal token", content = [Content(schema = Schema(implementation = ErrorResponse::class))])
+        ]
+    )
+    fun createCard(
+        @Parameter(description = "Внутренний токен", required = true)
+        @RequestHeader("X-Internal-Token") token: String,
+        @Valid @RequestBody request: CreateCardRequest
+    ): CardResponse {
+        if (token != catalogProperties.admin.internalToken) {
+            throw ForbiddenException("Invalid internal token")
+        }
+        return catalogService.createCard(request)
+    }
+
     @GetMapping("/cards")
     @Operation(summary = "Список карт", description = "Возвращает список карт каталога с фильтрами и пагинацией")
     @ApiResponses(
