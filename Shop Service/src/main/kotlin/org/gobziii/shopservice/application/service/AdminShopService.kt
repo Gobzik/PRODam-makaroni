@@ -17,6 +17,7 @@ import org.gobziii.shopservice.presentation.dto.UpsertBoosterRequest
 import org.gobziii.shopservice.presentation.dto.UpsertEcosystemTaskRequest
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.util.UUID
 
 @Service
 @Transactional
@@ -47,7 +48,10 @@ class AdminShopService(
 
     fun upsertBooster(request: UpsertBoosterRequest): AdminBoosterResponse {
         validateBoosterRequest(request)
-        val booster = boosterRepository.findById(request.id).orElse(null)?.apply {
+        val requestedId = request.id?.trim().orEmpty()
+        val boosterId = if (requestedId.isBlank()) UUID.randomUUID().toString() else requestedId
+
+        val booster = boosterRepository.findById(boosterId).orElse(null)?.apply {
             name = request.name.trim()
             description = request.description?.trim()?.ifBlank { null }
             priceCoins = request.priceCoins
@@ -56,7 +60,7 @@ class AdminShopService(
             enabled = request.enabled
             displayOrder = request.displayOrder
         } ?: BoosterProductEntity(
-            id = request.id.trim(),
+            id = boosterId,
             name = request.name.trim(),
             description = request.description?.trim()?.ifBlank { null },
             priceCoins = request.priceCoins,

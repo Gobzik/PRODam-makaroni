@@ -38,7 +38,7 @@ class MatchService(
     companion object {
         private const val DECK_SIZE = 5
         private const val BOARD_SIZE = 9
-        private const val TURN_TIMEOUT_SECONDS = 180L
+        private const val TURN_TIMEOUT_SECONDS = 36L
         private const val BOT_WAIT_TIMEOUT_SECONDS = 30L
         private val BOT_POSITION_PRIORITY = listOf(4, 0, 2, 6, 8, 1, 3, 5, 7)
     }
@@ -327,11 +327,6 @@ class MatchService(
         }
 
         validateGameRules(match, move)
-
-        val playerMoves = match.moves.count { it.playerId == move.playerId }
-        if (playerMoves >= DECK_SIZE) {
-            throw InvalidMoveException("Player has no cards left to play")
-        }
     }
 
     private fun validateGameRules(match: Match, move: Move) {

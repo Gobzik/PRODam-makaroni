@@ -98,9 +98,8 @@ data class TaskClaimResponse(
 
 @Schema(description = "Создание или обновление бустера")
 data class UpsertBoosterRequest(
-    @field:NotBlank
     @field:Size(max = 64)
-    val id: String,
+    val id: String? = null,
     @field:NotBlank
     @field:Size(max = 128)
     val name: String,

@@ -20,7 +20,7 @@ open class BotMatchService(
 ) {
     companion object {
         const val BOT_PLAYER_ID = "BOT_AI"
-        private const val TURN_TIMEOUT_SECONDS = 180L
+        private const val TURN_TIMEOUT_SECONDS = 36L
 
         internal fun resolveDifficultyForMmr(mmr: Int): BotDifficulty = when {
             mmr < 900 -> BotDifficulty.EASY

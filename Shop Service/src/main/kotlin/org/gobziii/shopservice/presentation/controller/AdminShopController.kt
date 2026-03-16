@@ -25,6 +25,7 @@ import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.RequestAttribute
 import org.springframework.web.bind.annotation.RequestHeader
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
@@ -39,9 +40,10 @@ class AdminShopController(
     @GetMapping("/shop/boosters")
     @Operation(tags = ["Admin Shop"], summary = "Список бустеров для админ-панели")
     fun listBoosters(
-        @RequestHeader(name = "X-Internal-Token", required = false) internalToken: String?
+        @RequestHeader(name = "X-Internal-Token", required = false) internalToken: String?,
+        @RequestAttribute(name = "userId", required = false) userId: String?
     ): ResponseEntity<List<AdminBoosterResponse>> {
-        verifyInternalToken(internalToken)
+        verifyAdminAccess(internalToken, userId)
         return ResponseEntity.ok(adminShopService.listBoosters())
     }
 
@@ -55,9 +57,10 @@ class AdminShopController(
     )
     fun upsertBooster(
         @RequestHeader(name = "X-Internal-Token", required = false) internalToken: String?,
+        @RequestAttribute(name = "userId", required = false) userId: String?,
         @Valid @RequestBody request: UpsertBoosterRequest
     ): ResponseEntity<AdminBoosterResponse> {
-        verifyInternalToken(internalToken)
+        verifyAdminAccess(internalToken, userId)
         return ResponseEntity.ok(adminShopService.upsertBooster(request))
     }
 
@@ -65,10 +68,11 @@ class AdminShopController(
     @Operation(tags = ["Admin Shop"], summary = "Полностью заменить дроп-пул бустера")
     fun replaceDropPool(
         @RequestHeader(name = "X-Internal-Token", required = false) internalToken: String?,
+        @RequestAttribute(name = "userId", required = false) userId: String?,
         @PathVariable boosterId: String,
         @Valid @RequestBody request: ReplaceDropPoolRequest
     ): ResponseEntity<List<DropPoolEntryResponse>> {
-        verifyInternalToken(internalToken)
+        verifyAdminAccess(internalToken, userId)
         return ResponseEntity.ok(adminShopService.replaceDropPool(boosterId, request))
     }
 
@@ -82,18 +86,20 @@ class AdminShopController(
     )
     fun getDropPool(
         @RequestHeader(name = "X-Internal-Token", required = false) internalToken: String?,
+        @RequestAttribute(name = "userId", required = false) userId: String?,
         @Parameter(description = "ID бустера") @PathVariable boosterId: String
     ): ResponseEntity<List<DropPoolEntryResponse>> {
-        verifyInternalToken(internalToken)
+        verifyAdminAccess(internalToken, userId)
         return ResponseEntity.ok(adminShopService.getDropPool(boosterId))
     }
 
     @GetMapping("/ecosystem/tasks")
     @Operation(tags = ["Admin Shop"], summary = "Список заданий экосистемы")
     fun listTasks(
-        @RequestHeader(name = "X-Internal-Token", required = false) internalToken: String?
+        @RequestHeader(name = "X-Internal-Token", required = false) internalToken: String?,
+        @RequestAttribute(name = "userId", required = false) userId: String?
     ): ResponseEntity<List<AdminEcosystemTaskResponse>> {
-        verifyInternalToken(internalToken)
+        verifyAdminAccess(internalToken, userId)
         return ResponseEntity.ok(adminShopService.listTasks())
     }
 
@@ -101,15 +107,18 @@ class AdminShopController(
     @Operation(tags = ["Admin Shop"], summary = "Создать или обновить задание экосистемы")
     fun upsertTask(
         @RequestHeader(name = "X-Internal-Token", required = false) internalToken: String?,
+        @RequestAttribute(name = "userId", required = false) userId: String?,
         @Valid @RequestBody request: UpsertEcosystemTaskRequest
     ): ResponseEntity<AdminEcosystemTaskResponse> {
-        verifyInternalToken(internalToken)
+        verifyAdminAccess(internalToken, userId)
         return ResponseEntity.ok(adminShopService.upsertTask(request))
     }
 
-    private fun verifyInternalToken(token: String?) {
-        if (token != shopProperties.admin.internalToken) {
-            throw UnauthorizedException("Invalid internal token")
+    private fun verifyAdminAccess(token: String?, userId: String?) {
+        val internalTokenValid = token == shopProperties.admin.internalToken
+        val jwtAuthenticated = !userId.isNullOrBlank()
+        if (!internalTokenValid && !jwtAuthenticated) {
+            throw UnauthorizedException("Admin access requires Bearer token or valid X-Internal-Token")
         }
     }
 }
