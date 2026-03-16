@@ -5,17 +5,23 @@ import io.swagger.v3.oas.annotations.Parameter
 import io.swagger.v3.oas.annotations.media.ArraySchema
 import io.swagger.v3.oas.annotations.media.Content
 import io.swagger.v3.oas.annotations.media.Schema
+import io.swagger.v3.oas.annotations.parameters.RequestBody as SwaggerRequestBody
 import io.swagger.v3.oas.annotations.responses.ApiResponse
 import io.swagger.v3.oas.annotations.responses.ApiResponses
+import io.swagger.v3.oas.annotations.security.SecurityRequirement
 import jakarta.validation.Valid
 import org.gobziii.shopservice.application.service.AdminShopService
 import org.gobziii.shopservice.presentation.dto.AdminBoosterResponse
 import org.gobziii.shopservice.presentation.dto.AdminEcosystemTaskResponse
+import org.gobziii.shopservice.presentation.dto.CreateBoosterRequestDoc
+import org.gobziii.shopservice.presentation.dto.CreateEcosystemTaskRequestDoc
 import org.gobziii.shopservice.presentation.dto.DropPoolEntryResponse
 import org.gobziii.shopservice.presentation.dto.ErrorResponse
 import org.gobziii.shopservice.presentation.dto.ReplaceDropPoolRequest
 import org.gobziii.shopservice.presentation.dto.UpsertBoosterRequest
 import org.gobziii.shopservice.presentation.dto.UpsertEcosystemTaskRequest
+import org.gobziii.shopservice.presentation.dto.UpdateBoosterRequestDoc
+import org.gobziii.shopservice.presentation.dto.UpdateEcosystemTaskRequestDoc
 import org.springframework.http.ResponseEntity
 import org.springframework.validation.annotation.Validated
 import org.springframework.web.bind.annotation.GetMapping
@@ -36,26 +42,37 @@ class AdminShopController(
     @GetMapping("/shop/boosters")
     @Operation(tags = ["Admin Shop"], summary = "Список бустеров")
     fun listBoosters(
-        @Parameter(hidden = true) @RequestAttribute("userId") userId: String
+        @Parameter(hidden = true) @RequestAttribute("userId") _userId: String
     ): ResponseEntity<List<AdminBoosterResponse>> = ResponseEntity.ok(adminShopService.listBoosters())
 
     @PostMapping("/shop/boosters")
-    @Operation(tags = ["Admin Shop"], summary = "Создать или обновить бустер")
+    @Operation(
+        tags = ["Admin Shop"],
+        summary = "Создать или обновить бустер",
+        description = "Если `id` не передан — создается новый бустер с автоматически сгенерированным UUID. Если `id` передан — обновляется существующий бустер с этим ID.",
+        security = [SecurityRequirement(name = "bearerAuth")]
+    )
+    @SwaggerRequestBody(
+        required = true,
+        description = "Один и тот же endpoint поддерживает два режима: create без `id` и update с `id`.",
+        content = [Content(schema = Schema(oneOf = [CreateBoosterRequestDoc::class, UpdateBoosterRequestDoc::class]))]
+    )
     @ApiResponses(
         value = [
             ApiResponse(responseCode = "200", description = "Бустер сохранен", content = [Content(schema = Schema(implementation = AdminBoosterResponse::class))]),
-            ApiResponse(responseCode = "401", description = "Нужен Bearer JWT", content = [Content(schema = Schema(implementation = ErrorResponse::class))])
+            ApiResponse(responseCode = "401", description = "Нужен Bearer JWT", content = [Content(schema = Schema(implementation = ErrorResponse::class))]),
+            ApiResponse(responseCode = "404", description = "При update передан несуществующий id", content = [Content(schema = Schema(implementation = ErrorResponse::class))])
         ]
     )
     fun upsertBooster(
-        @Parameter(hidden = true) @RequestAttribute("userId") userId: String,
+        @Parameter(hidden = true) @RequestAttribute("userId") _userId: String,
         @Valid @RequestBody request: UpsertBoosterRequest
     ): ResponseEntity<AdminBoosterResponse> = ResponseEntity.ok(adminShopService.upsertBooster(request))
 
     @PutMapping("/shop/boosters/{boosterId}/drop-pool")
     @Operation(tags = ["Admin Shop"], summary = "Полная замена дроп-пула бустера")
     fun replaceDropPool(
-        @Parameter(hidden = true) @RequestAttribute("userId") userId: String,
+        @Parameter(hidden = true) @RequestAttribute("userId") _userId: String,
         @Parameter(description = "ID бустера") @PathVariable boosterId: String,
         @Valid @RequestBody request: ReplaceDropPoolRequest
     ): ResponseEntity<List<DropPoolEntryResponse>> = ResponseEntity.ok(adminShopService.replaceDropPool(boosterId, request))
@@ -69,20 +86,37 @@ class AdminShopController(
         ]
     )
     fun getDropPool(
-        @Parameter(hidden = true) @RequestAttribute("userId") userId: String,
+        @Parameter(hidden = true) @RequestAttribute("userId") _userId: String,
         @Parameter(description = "ID бустера") @PathVariable boosterId: String
     ): ResponseEntity<List<DropPoolEntryResponse>> = ResponseEntity.ok(adminShopService.getDropPool(boosterId))
 
     @GetMapping("/ecosystem/tasks")
     @Operation(tags = ["Admin Shop"], summary = "Список заданий экосистемы")
     fun listTasks(
-        @Parameter(hidden = true) @RequestAttribute("userId") userId: String
+        @Parameter(hidden = true) @RequestAttribute("userId") _userId: String
     ): ResponseEntity<List<AdminEcosystemTaskResponse>> = ResponseEntity.ok(adminShopService.listTasks())
 
     @PostMapping("/ecosystem/tasks")
-    @Operation(tags = ["Admin Shop"], summary = "Создать или обновить задание экосистемы")
+    @Operation(
+        tags = ["Admin Shop"],
+        summary = "Создать или обновить задание экосистемы",
+        description = "Если `id` не передан — создается новое задание с автоматически сгенерированным UUID. Если `id` передан — обновляется существующее задание с этим ID.",
+        security = [SecurityRequirement(name = "bearerAuth")]
+    )
+    @SwaggerRequestBody(
+        required = true,
+        description = "Один и тот же endpoint поддерживает два режима: create без `id` и update с `id`.",
+        content = [Content(schema = Schema(oneOf = [CreateEcosystemTaskRequestDoc::class, UpdateEcosystemTaskRequestDoc::class]))]
+    )
+    @ApiResponses(
+        value = [
+            ApiResponse(responseCode = "200", description = "Задание сохранено", content = [Content(schema = Schema(implementation = AdminEcosystemTaskResponse::class))]),
+            ApiResponse(responseCode = "401", description = "Нужен Bearer JWT", content = [Content(schema = Schema(implementation = ErrorResponse::class))]),
+            ApiResponse(responseCode = "404", description = "При update передан несуществующий id", content = [Content(schema = Schema(implementation = ErrorResponse::class))])
+        ]
+    )
     fun upsertTask(
-        @Parameter(hidden = true) @RequestAttribute("userId") userId: String,
+        @Parameter(hidden = true) @RequestAttribute("userId") _userId: String,
         @Valid @RequestBody request: UpsertEcosystemTaskRequest
     ): ResponseEntity<AdminEcosystemTaskResponse> = ResponseEntity.ok(adminShopService.upsertTask(request))
 }

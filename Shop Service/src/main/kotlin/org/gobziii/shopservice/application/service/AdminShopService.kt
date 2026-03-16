@@ -49,26 +49,30 @@ class AdminShopService(
     fun upsertBooster(request: UpsertBoosterRequest): AdminBoosterResponse {
         validateBoosterRequest(request)
         val requestedId = request.id?.trim().orEmpty()
-        val boosterId = if (requestedId.isBlank()) UUID.randomUUID().toString() else requestedId
-
-        val booster = boosterRepository.findById(boosterId).orElse(null)?.apply {
-            name = request.name.trim()
-            description = request.description?.trim()?.ifBlank { null }
-            priceCoins = request.priceCoins
-            cardsPerPack = request.cardsPerPack
-            guaranteedCards = request.guaranteedCards
-            enabled = request.enabled
-            displayOrder = request.displayOrder
-        } ?: BoosterProductEntity(
-            id = boosterId,
-            name = request.name.trim(),
-            description = request.description?.trim()?.ifBlank { null },
-            priceCoins = request.priceCoins,
-            cardsPerPack = request.cardsPerPack,
-            guaranteedCards = request.guaranteedCards,
-            enabled = request.enabled,
-            displayOrder = request.displayOrder
-        )
+        val booster = if (requestedId.isBlank()) {
+            BoosterProductEntity(
+                id = UUID.randomUUID().toString(),
+                name = request.name.trim(),
+                description = request.description?.trim()?.ifBlank { null },
+                priceCoins = request.priceCoins,
+                cardsPerPack = request.cardsPerPack,
+                guaranteedCards = request.guaranteedCards,
+                enabled = request.enabled,
+                displayOrder = request.displayOrder
+            )
+        } else {
+            boosterRepository.findById(requestedId).orElseThrow {
+                NotFoundException("Booster '$requestedId' not found")
+            }.apply {
+                name = request.name.trim()
+                description = request.description?.trim()?.ifBlank { null }
+                priceCoins = request.priceCoins
+                cardsPerPack = request.cardsPerPack
+                guaranteedCards = request.guaranteedCards
+                enabled = request.enabled
+                displayOrder = request.displayOrder
+            }
+        }
         val saved = boosterRepository.save(booster)
         return AdminBoosterResponse(
             id = saved.id,
@@ -115,26 +119,33 @@ class AdminShopService(
 
     fun upsertTask(request: UpsertEcosystemTaskRequest): AdminEcosystemTaskResponse {
         validateTaskRequest(request)
-        val task = taskRepository.findById(request.id).orElse(null)?.apply {
-            title = request.title.trim()
-            description = request.description.trim()
-            actionLabel = request.actionLabel.trim()
-            rewardCoins = request.rewardCoins
-            targetProgress = request.targetProgress
-            simulationProgressStep = request.simulationProgressStep
-            enabled = request.enabled
-            displayOrder = request.displayOrder
-        } ?: EcosystemTaskEntity(
-            id = request.id.trim(),
-            title = request.title.trim(),
-            description = request.description.trim(),
-            actionLabel = request.actionLabel.trim(),
-            rewardCoins = request.rewardCoins,
-            targetProgress = request.targetProgress,
-            simulationProgressStep = request.simulationProgressStep,
-            enabled = request.enabled,
-            displayOrder = request.displayOrder
-        )
+        val requestedId = request.id?.trim().orEmpty()
+        val task = if (requestedId.isBlank()) {
+            EcosystemTaskEntity(
+                id = UUID.randomUUID().toString(),
+                title = request.title.trim(),
+                description = request.description.trim(),
+                actionLabel = request.actionLabel.trim(),
+                rewardCoins = request.rewardCoins,
+                targetProgress = request.targetProgress,
+                simulationProgressStep = request.simulationProgressStep,
+                enabled = request.enabled,
+                displayOrder = request.displayOrder
+            )
+        } else {
+            taskRepository.findById(requestedId).orElseThrow {
+                NotFoundException("Task '$requestedId' not found")
+            }.apply {
+                title = request.title.trim()
+                description = request.description.trim()
+                actionLabel = request.actionLabel.trim()
+                rewardCoins = request.rewardCoins
+                targetProgress = request.targetProgress
+                simulationProgressStep = request.simulationProgressStep
+                enabled = request.enabled
+                displayOrder = request.displayOrder
+            }
+        }
         return taskRepository.save(task).toAdminResponse()
     }
 

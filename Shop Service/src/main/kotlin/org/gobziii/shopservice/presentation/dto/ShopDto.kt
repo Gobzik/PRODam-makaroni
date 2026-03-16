@@ -96,22 +96,36 @@ data class TaskClaimResponse(
     val claimedAt: Instant
 )
 
-@Schema(description = "Создание или обновление бустера")
+@Schema(
+    description = "Создание или обновление бустера. Для создания не передавайте `id` — сервис сгенерирует UUID. Для обновления передайте `id` существующего бустера."
+)
 data class UpsertBoosterRequest(
+    @field:Schema(
+        description = "ID бустера для обновления. Для создания поле нужно пропустить или передать null.",
+        nullable = true,
+        example = "8f4e4d2b-9800-4a0d-a65b-7169bb5d59c2"
+    )
     @field:Size(max = 64)
     val id: String? = null,
+    @field:Schema(description = "Название бустера", example = "Стартовый бустер")
     @field:NotBlank
     @field:Size(max = 128)
     val name: String,
+    @field:Schema(description = "Описание бустера", nullable = true, example = "Базовый набор карт для новичков")
     @field:Size(max = 512)
     val description: String? = null,
+    @field:Schema(description = "Цена бустера в монетах", example = "100")
     @field:Min(0)
     val priceCoins: Int,
+    @field:Schema(description = "Количество карт в бустере", example = "5")
     @field:Min(1)
     val cardsPerPack: Int,
+    @field:Schema(description = "Количество гарантированных карт из guaranteed пула", example = "1")
     @field:Min(0)
     val guaranteedCards: Int = 0,
+    @field:Schema(description = "Показывать ли бустер в магазине", example = "true")
     val enabled: Boolean = true,
+    @field:Schema(description = "Порядок отображения на витрине", example = "0")
     @field:Min(0)
     val displayOrder: Int = 0
 )
@@ -158,27 +172,41 @@ data class AdminBoosterResponse(
     val dropEntries: Int
 )
 
-@Schema(description = "Создание или обновление задания экосистемы")
+@Schema(
+    description = "Создание или обновление задания экосистемы. Для создания не передавайте `id` — сервис сгенерирует UUID. Для обновления передайте `id` существующего задания."
+)
 data class UpsertEcosystemTaskRequest(
-    @field:NotBlank
+    @field:Schema(
+        description = "ID задания для обновления. Для создания поле нужно пропустить или передать null.",
+        nullable = true,
+        example = "f84cc2c7-0d77-4e76-a2f8-4e8f0cfbf1b3"
+    )
     @field:Size(max = 64)
-    val id: String,
+    val id: String? = null,
+    @field:Schema(description = "Заголовок задания", example = "Зайти в сервис 2ГИС")
     @field:NotBlank
     @field:Size(max = 128)
     val title: String,
+    @field:Schema(description = "Описание задания", example = "Откройте приложение 2ГИС и найдите любую организацию")
     @field:NotBlank
     @field:Size(max = 512)
     val description: String,
+    @field:Schema(description = "Текст кнопки действия", example = "Открыть 2ГИС")
     @field:NotBlank
     @field:Size(max = 128)
     val actionLabel: String,
+    @field:Schema(description = "Награда в монетах", example = "25")
     @field:Min(1)
     val rewardCoins: Int,
+    @field:Schema(description = "Сколько прогресса нужно до completion", example = "3")
     @field:Min(1)
     val targetProgress: Int,
+    @field:Schema(description = "Сколько прогресса дает один simulate вызов", example = "1")
     @field:Min(1)
     val simulationProgressStep: Int,
+    @field:Schema(description = "Включено ли задание", example = "true")
     val enabled: Boolean = true,
+    @field:Schema(description = "Порядок отображения задания", example = "0")
     @field:Min(0)
     val displayOrder: Int = 0
 )
@@ -194,5 +222,97 @@ data class AdminEcosystemTaskResponse(
     val simulationProgressStep: Int,
     val enabled: Boolean,
     val displayOrder: Int
+)
+
+@Schema(
+    name = "CreateBoosterRequest",
+    description = "Схема создания бустера: `id` не передается, сервис генерирует UUID."
+)
+data class CreateBoosterRequestDoc(
+    @field:Schema(example = "Стартовый бустер")
+    val name: String,
+    @field:Schema(nullable = true, example = "Базовый набор для новых игроков")
+    val description: String? = null,
+    @field:Schema(example = "100")
+    val priceCoins: Int,
+    @field:Schema(example = "5")
+    val cardsPerPack: Int,
+    @field:Schema(example = "1")
+    val guaranteedCards: Int = 0,
+    @field:Schema(example = "true")
+    val enabled: Boolean = true,
+    @field:Schema(example = "0")
+    val displayOrder: Int = 0
+)
+
+@Schema(
+    name = "UpdateBoosterRequest",
+    description = "Схема обновления бустера: `id` обязателен и должен указывать на существующий бустер."
+)
+data class UpdateBoosterRequestDoc(
+    @field:Schema(example = "8f4e4d2b-9800-4a0d-a65b-7169bb5d59c2")
+    val id: String,
+    @field:Schema(example = "Стартовый бустер+")
+    val name: String,
+    @field:Schema(nullable = true, example = "Обновленное описание")
+    val description: String? = null,
+    @field:Schema(example = "150")
+    val priceCoins: Int,
+    @field:Schema(example = "5")
+    val cardsPerPack: Int,
+    @field:Schema(example = "1")
+    val guaranteedCards: Int = 0,
+    @field:Schema(example = "true")
+    val enabled: Boolean = true,
+    @field:Schema(example = "0")
+    val displayOrder: Int = 0
+)
+
+@Schema(
+    name = "CreateEcosystemTaskRequest",
+    description = "Схема создания задания: `id` не передается, сервис генерирует UUID."
+)
+data class CreateEcosystemTaskRequestDoc(
+    @field:Schema(example = "Открыть Яндекс Go")
+    val title: String,
+    @field:Schema(example = "Откройте приложение Яндекс Go")
+    val description: String,
+    @field:Schema(example = "Открыть")
+    val actionLabel: String,
+    @field:Schema(example = "20")
+    val rewardCoins: Int,
+    @field:Schema(example = "1")
+    val targetProgress: Int,
+    @field:Schema(example = "1")
+    val simulationProgressStep: Int,
+    @field:Schema(example = "true")
+    val enabled: Boolean = true,
+    @field:Schema(example = "0")
+    val displayOrder: Int = 0
+)
+
+@Schema(
+    name = "UpdateEcosystemTaskRequest",
+    description = "Схема обновления задания: `id` обязателен и должен указывать на существующее задание."
+)
+data class UpdateEcosystemTaskRequestDoc(
+    @field:Schema(example = "f84cc2c7-0d77-4e76-a2f8-4e8f0cfbf1b3")
+    val id: String,
+    @field:Schema(example = "Открыть Яндекс Go+")
+    val title: String,
+    @field:Schema(example = "Откройте приложение Яндекс Go и постройте маршрут")
+    val description: String,
+    @field:Schema(example = "Построить маршрут")
+    val actionLabel: String,
+    @field:Schema(example = "30")
+    val rewardCoins: Int,
+    @field:Schema(example = "2")
+    val targetProgress: Int,
+    @field:Schema(example = "1")
+    val simulationProgressStep: Int,
+    @field:Schema(example = "true")
+    val enabled: Boolean = true,
+    @field:Schema(example = "0")
+    val displayOrder: Int = 0
 )
 
