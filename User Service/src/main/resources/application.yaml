@@ -10,7 +10,7 @@ spring:
 
   jpa:
     hibernate:
-      ddl-auto: validate
+      ddl-auto: update
     properties:
       hibernate:
         format_sql: true
@@ -30,6 +30,7 @@ spring:
 
 server:
   port: 8082
+  forward-headers-strategy: framework
 
 management:
   endpoints:
@@ -52,13 +53,13 @@ springdoc:
     enabled: true
 
 users:
+  catalog:
+    base-url: "http://localhost:8083"
+  match:
+    base-url: "http://localhost:8080"
   auth:
     jwt-secret: "replace-this-with-at-least-32-characters-secret"
     access-ttl-seconds: 900
     refresh-ttl-seconds: 604800
-    otp-ttl-seconds: 180
-    otp-attempts: 5
-    otp-requests-per-phone-per-hour: 5
-    otp-requests-per-ip-per-hour: 20
-    return-debug-otp: true
-    internal-audit-token: "local-internal-token"
+    password-min-length: 8
+    internal-audit-token: ${USERS_INTERNAL_TOKEN:local-internal-token}

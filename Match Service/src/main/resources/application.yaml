@@ -42,7 +42,8 @@ kafka:
 
 
 server:
-  port: 8081
+  port: 8080
+  forward-headers-strategy: framework
 
 logging:
   level:
@@ -52,3 +53,17 @@ logging:
 springdoc:
   api-docs:
     path: /api-docs
+
+match:
+  catalog:
+    base-url: http://localhost:8083
+  user:
+    base-url: http://localhost:8082
+    internal-token: ${USERS_INTERNAL_TOKEN:local-internal-token}
+  bot:
+    base-url: http://localhost:8000
+
+users:
+  auth:
+    jwt-secret: ${USERS_AUTH_JWT_SECRET:replace-this-with-at-least-32-characters-secret}
+

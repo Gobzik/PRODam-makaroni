@@ -34,7 +34,7 @@ class MatchEntity(
     @Column(name = "current_turn")
     var currentTurn: String?,
 
-    @OneToMany(mappedBy = "match", cascade = [CascadeType.ALL], fetch = FetchType.EAGER)
+    @OneToMany(mappedBy = "match", cascade = [CascadeType.ALL], fetch = FetchType.EAGER, orphanRemoval = true)
     var moves: MutableList<MoveEntity> = mutableListOf(),
 
     @Enumerated(EnumType.STRING)
@@ -43,6 +43,9 @@ class MatchEntity(
 
     @Column(name = "started_at")
     var startedAt: Instant?,
+
+    @Column(name = "turn_deadline_at")
+    var turnDeadlineAt: Instant?,
 
     @Column(name = "finished_at")
     var finishedAt: Instant?,

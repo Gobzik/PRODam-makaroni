@@ -47,6 +47,7 @@ management:
 # Настройки сервера
 server:
   port: ${SERVER_PORT:8080}
+  forward-headers-strategy: framework
   error:
     include-message: always
     include-binding-errors: always
@@ -54,4 +55,8 @@ server:
 springdoc:
   api-docs:
     path: /api-docs
+
+match:
+  catalog:
+    base-url: ${MATCH_CATALOG_BASE_URL:http://catalog-service:8083}
 

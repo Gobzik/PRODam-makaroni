@@ -1,54 +1,44 @@
 package org.gobziii.serservice.presentation.dto
 
 import jakarta.validation.constraints.NotBlank
-import jakarta.validation.constraints.Pattern
+import jakarta.validation.constraints.Email
 import jakarta.validation.constraints.Size
 import io.swagger.v3.oas.annotations.media.Schema
 import java.time.Instant
 
-@Schema(description = "Запрос на отправку OTP-кода для входа/регистрации")
-data class RequestOtpRequest(
+@Schema(description = "Запрос на регистрацию пользователя по email и паролю")
+data class RegisterRequest(
     @field:NotBlank
-    @field:Pattern(regexp = "^\\+?[1-9]\\d{9,14}$", message = "phone must be E.164-like")
+    @field:Email(message = "email must be valid")
+    @field:Size(max = 255)
     @field:Schema(
-        description = "Номер телефона пользователя в формате E.164",
-        example = "+79991234567"
+        description = "Email пользователя",
+        example = "makar@example.com"
     )
-    val phone: String,
+    val email: String,
+    @field:NotBlank
+    @field:Size(min = 8, max = 72)
     @field:Schema(
-        description = "Идентификатор устройства (рекомендуется для антифрода и аналитики)",
-        example = "ios-iphone15pro-7f3d4c"
+        description = "Пароль (8..72 символов)",
+        example = "StrongPass123"
     )
-    val deviceId: String? = null
+    val password: String,
+    @field:Size(min = 2, max = 32)
+    @field:Schema(description = "Отображаемое имя (опционально)", nullable = true, example = "Makar")
+    val displayName: String? = null
 )
 
-@Schema(description = "Ответ на запрос OTP")
-data class RequestOtpResponse(
-    @field:Schema(description = "Идентификатор OTP-сессии, нужен для шага verify", example = "otp_9f9ca3f6d7")
-    val otpSessionId: String,
-    @field:Schema(description = "Время истечения OTP-сессии (UTC, ISO-8601)", example = "2026-03-14T19:40:15Z")
-    val expiresAt: Instant,
-    @field:Schema(
-        description = "Только для dev/test окружений: сгенерированный OTP-код. В production обычно null",
-        example = "123456",
-        nullable = true
-    )
-    val debugOtpCode: String? = null
-)
-
-@Schema(description = "Запрос на подтверждение OTP-кода")
-data class VerifyOtpRequest(
+@Schema(description = "Запрос на вход по email и паролю")
+data class LoginRequest(
     @field:NotBlank
-    @field:Schema(description = "Идентификатор OTP-сессии из /auth/otp/request", example = "otp_9f9ca3f6d7")
-    val otpSessionId: String,
+    @field:Email(message = "email must be valid")
+    @field:Size(max = 255)
+    @field:Schema(description = "Email пользователя", example = "makar@example.com")
+    val email: String,
     @field:NotBlank
-    @field:Pattern(regexp = "^\\+?[1-9]\\d{9,14}$", message = "phone must be E.164-like")
-    @field:Schema(description = "Телефон в формате E.164", example = "+79991234567")
-    val phone: String,
-    @field:NotBlank
-    @field:Size(min = 6, max = 6)
-    @field:Schema(description = "Шестизначный OTP-код", example = "123456")
-    val otpCode: String
+    @field:Size(min = 8, max = 72)
+    @field:Schema(description = "Пароль пользователя", example = "StrongPass123")
+    val password: String
 )
 
 @Schema(description = "Запрос на обновление access/refresh токенов")

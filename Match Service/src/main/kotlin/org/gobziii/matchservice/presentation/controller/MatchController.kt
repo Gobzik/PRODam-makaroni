@@ -1,5 +1,16 @@
 package org.gobziii.matchservice.presentation.controller
 
+import io.swagger.v3.oas.annotations.Operation
+import io.swagger.v3.oas.annotations.Parameter
+import io.swagger.v3.oas.annotations.media.Content
+import io.swagger.v3.oas.annotations.media.Schema
+import io.swagger.v3.oas.annotations.responses.ApiResponse
+import io.swagger.v3.oas.annotations.responses.ApiResponses
+import io.swagger.v3.oas.annotations.security.SecurityRequirement
+import io.swagger.v3.oas.annotations.tags.Tag
+import org.gobziii.matchservice.application.service.MatchCatalogCardService
+import org.gobziii.matchservice.application.service.MatchDeckResolverService
+import org.gobziii.matchservice.application.service.MatchResultPersistenceService
 import org.gobziii.matchservice.application.port.input.MatchUseCase
 import org.gobziii.matchservice.domain.model.MatchmakingRequest
 import org.gobziii.matchservice.domain.model.Move
@@ -8,26 +19,41 @@ import org.springframework.http.ResponseEntity
 import org.springframework.messaging.handler.annotation.DestinationVariable
 import org.springframework.messaging.handler.annotation.MessageMapping
 import org.springframework.messaging.handler.annotation.Payload
-import org.springframework.messaging.simp.SimpMessageHeaderAccessor
+import org.springframework.messaging.simp.SimpMessagingTemplate
 import org.springframework.web.bind.annotation.*
 import java.time.Instant
+import java.util.UUID
 
 @RestController
 @RequestMapping("/api/v1/matches")
+@Tag(name = "Match", description = "Поиск матча, ходы, состояние и фиксация результата")
+@SecurityRequirement(name = "bearerAuth")
 class MatchController(
-    private val matchUseCase: MatchUseCase
+    private val matchUseCase: MatchUseCase,
+    private val catalogCardService: MatchCatalogCardService,
+    private val matchDeckResolverService: MatchDeckResolverService,
+    private val matchResultPersistenceService: MatchResultPersistenceService
 ) {
 
     @PostMapping("/find")
+    @Operation(summary = "Поиск матча", description = "Ставит игрока в очередь или сразу возвращает найденный матч")
+    @ApiResponses(
+        value = [
+            ApiResponse(responseCode = "200", description = "Матч найден или игрок поставлен в очередь", content = [Content(schema = Schema(implementation = MatchmakingResponseDTO::class))]),
+            ApiResponse(responseCode = "400", description = "Ошибка валидации/матчмейкинга")
+        ]
+    )
     fun findMatch(
-        @RequestHeader("X-Player-Id") playerId: String,
-        @RequestBody request: MatchRequestDTO
+        @Parameter(hidden = true) @RequestAttribute("userId") playerId: String,
+        @RequestHeader("Authorization") authorizationHeader: String
     ): ResponseEntity<MatchmakingResponseDTO> {
+        val resolvedContext = matchDeckResolverService.resolveMatchmakingContext(authorizationHeader)
+
         val matchmakingRequest = MatchmakingRequest(
             playerId = playerId,
-            deckId = request.deckId,
-            deckCards = request.deckCards,
-            mmr = request.mmr ?: 1000,
+            deckId = resolvedContext.deckId,
+            deckCards = resolvedContext.deckCards,
+            mmr = resolvedContext.mmr,
             timestamp = Instant.now()
         )
 
@@ -52,39 +78,47 @@ class MatchController(
         }
     }
 
-    @PostMapping("/{matchId}/join")
-    fun joinMatch(
-        @PathVariable matchId: String,
-        @RequestBody request: JoinMatchRequestDTO
-    ): ResponseEntity<MatchResponseDTO> {
-        val match = matchUseCase.joinMatch(matchId, request.playerId, request.deckCards)
-        return ResponseEntity.ok(MatchResponseDTO.fromDomain(match))
+    @DeleteMapping("/matchmaking")
+    @Operation(summary = "Отменить поиск матча", description = "Удаляет игрока из очереди матчмейкинга")
+    fun cancelMatchmaking(@Parameter(hidden = true) @RequestAttribute("userId") playerId: String): ResponseEntity<CancelMatchmakingResponseDTO> {
+        val canceled = matchUseCase.cancelMatchmaking(playerId)
+        return ResponseEntity.ok(
+            CancelMatchmakingResponseDTO(
+                status = if (canceled) "CANCELED" else "NOT_IN_QUEUE",
+                message = if (canceled) "Matchmaking canceled" else "Player is not in matchmaking queue"
+            )
+        )
     }
 
+
     @PostMapping("/{matchId}/moves")
+    @Operation(summary = "Сделать ход", description = "Выполняет ход и возвращает обновленное состояние матча с card-статами в moves")
     fun makeMove(
         @PathVariable matchId: String,
+        @Parameter(hidden = true) @RequestAttribute("userId") playerId: String,
         @RequestBody request: MakeMoveRequestDTO
     ): ResponseEntity<MatchResponseDTO> {
         val move = Move(
-            playerId = request.playerId,
+            moveId = request.moveId?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString(),
+            playerId = playerId,
             cardId = request.cardId,
             position = request.position
         )
         val match = matchUseCase.makeMove(matchId, move)
-        return ResponseEntity.ok(MatchResponseDTO.fromDomain(match))
+        return ResponseEntity.ok(toResponse(match))
     }
 
     @GetMapping("/{matchId}")
+    @Operation(summary = "Получить состояние матча", description = "Polling endpoint состояния матча")
     fun getMatch(@PathVariable matchId: String): ResponseEntity<MatchResponseDTO> {
         val match = matchUseCase.getMatch(matchId)
-        return ResponseEntity.ok(MatchResponseDTO.fromDomain(match))
+        return ResponseEntity.ok(toResponse(match))
     }
 
-    @GetMapping("/active/{playerId}")
-    fun getActiveMatches(@PathVariable playerId: String): ResponseEntity<List<MatchResponseDTO>> {
+    @GetMapping("/active")
+    fun getActiveMatches(@Parameter(hidden = true) @RequestAttribute("userId") playerId: String): ResponseEntity<List<MatchResponseDTO>> {
         val matches = matchUseCase.getPlayerActiveMatches(playerId)
-        return ResponseEntity.ok(matches.map { MatchResponseDTO.fromDomain(it) })
+        return ResponseEntity.ok(matches.map { toResponse(it) })
     }
 
     @DeleteMapping("/{matchId}/cancel")
@@ -93,29 +127,71 @@ class MatchController(
         @RequestParam playerId: String
     ): ResponseEntity<MatchResponseDTO> {
         val match = matchUseCase.cancelMatch(matchId, playerId)
-        return ResponseEntity.ok(MatchResponseDTO.fromDomain(match))
+        return ResponseEntity.ok(toResponse(match))
+    }
+
+    @PostMapping("/{matchId}/result")
+    @Operation(summary = "Зафиксировать результат для игрока", description = "Сохраняет server-side пересчет рейтинга и награды по завершенному матчу")
+    @ApiResponses(
+        value = [
+            ApiResponse(responseCode = "200", description = "Результат сохранен", content = [Content(schema = Schema(implementation = PersistMatchResultResponseDTO::class))]),
+            ApiResponse(responseCode = "400", description = "Матч не завершен или некорректный запрос"),
+            ApiResponse(responseCode = "404", description = "Матч не найден")
+        ]
+    )
+    fun persistMatchResult(
+        @PathVariable matchId: String,
+        @Parameter(hidden = true) @RequestAttribute("userId") playerId: String
+    ): ResponseEntity<PersistMatchResultResponseDTO> {
+        val match = matchUseCase.getMatch(matchId)
+        val response = matchResultPersistenceService.persistResult(match, playerId)
+        return ResponseEntity.ok(response)
+    }
+
+    private fun toResponse(match: org.gobziii.matchservice.domain.model.Match): MatchResponseDTO {
+        val cards = catalogCardService.resolveAll(match.moves.map { it.cardId })
+        return MatchResponseDTO(
+            id = match.id,
+            player1Id = match.player1Id,
+            player2Id = match.player2Id,
+            status = match.status,
+            currentTurn = match.currentTurn,
+            moves = match.moves.map { MoveDTO.fromDomain(it, cards[it.cardId]) },
+            result = match.result,
+            startedAt = match.startedAt,
+            turnDeadlineAt = match.turnDeadlineAt,
+            finishedAt = match.finishedAt,
+            createdAt = match.createdAt
+        )
     }
 }
 
 @RestController
 @RequestMapping("/api/v1/ws")
 class WebSocketMatchController(
-    private val matchUseCase: MatchUseCase
+    private val matchUseCase: MatchUseCase,
+    private val messagingTemplate: SimpMessagingTemplate
 ) {
 
     @MessageMapping("/match/{matchId}/move")
     fun handleMove(
         @DestinationVariable matchId: String,
-        @Payload moveDTO: MoveDTO,
-        headerAccessor: SimpMessageHeaderAccessor
+        @Payload moveDTO: MoveDTO
     ) {
         val move = MoveDTO.toDomain(moveDTO)
         matchUseCase.makeMove(matchId, move)
     }
 
     @MessageMapping("/matchmaking/cancel")
-    fun cancelMatchmaking(@Payload playerId: String) {
-        // Отменяем поиск матча
-        // Нужно добавить метод в use case
+    fun cancelMatchmaking(@Payload request: CancelMatchmakingRequestDTO) {
+        val canceled = matchUseCase.cancelMatchmaking(request.playerId)
+        messagingTemplate.convertAndSendToUser(
+            request.playerId,
+            "/queue/matchmaking",
+            CancelMatchmakingResponseDTO(
+                status = if (canceled) "CANCELED" else "NOT_IN_QUEUE",
+                message = if (canceled) "Matchmaking canceled" else "Player is not in matchmaking queue"
+            )
+        )
     }
 }

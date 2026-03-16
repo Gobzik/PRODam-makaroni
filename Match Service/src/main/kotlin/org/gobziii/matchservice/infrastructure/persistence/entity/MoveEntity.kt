@@ -17,6 +17,9 @@ class MoveEntity(
     @Column(name = "player_id", nullable = false)
     var playerId: String,
 
+    @Column(name = "move_id", nullable = false)
+    var moveId: String,
+
     @Column(name = "card_id", nullable = false)
     var cardId: String,
 

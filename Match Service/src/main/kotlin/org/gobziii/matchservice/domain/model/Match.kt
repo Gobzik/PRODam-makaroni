@@ -14,6 +14,7 @@ data class Match(
     val moves: MutableList<Move> = mutableListOf(),
     val result: MatchResult? = null,
     val startedAt: Instant? = null,
+    val turnDeadlineAt: Instant? = null,
     val finishedAt: Instant? = null,
     val createdAt: Instant = Instant.now(),
 )

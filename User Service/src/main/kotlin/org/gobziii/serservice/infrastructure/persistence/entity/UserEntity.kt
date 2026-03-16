@@ -17,11 +17,13 @@ import java.util.UUID
 class UserEntity(
     @Id
     val id: String = UUID.randomUUID().toString(),
-    @Column(name = "phone_e164", nullable = false, unique = true)
-    var phoneE164: String,
+    @Column(name = "email", nullable = false, unique = true)
+    var email: String,
+    @Column(name = "password_hash", nullable = false)
+    var passwordHash: String,
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
-    var status: UserStatus = UserStatus.PENDING_VERIFICATION,
+    var status: UserStatus = UserStatus.ACTIVE,
     @Column(name = "display_name", nullable = false)
     var displayName: String,
     @Column(name = "avatar_url")
@@ -34,8 +36,9 @@ class UserEntity(
     var lastLoginAt: Instant? = null
 ) {
     protected constructor() : this(
-        phoneE164 = "",
-        status = UserStatus.PENDING_VERIFICATION,
+        email = "",
+        passwordHash = "",
+        status = UserStatus.ACTIVE,
         displayName = "",
         avatarUrl = null,
         createdAt = Instant.EPOCH,

@@ -1,6 +1,7 @@
 package org.gobziii.matchservice.infrastructure.service
 
 import org.gobziii.matchservice.application.port.output.MessagePublisher
+import org.gobziii.matchservice.domain.model.Match
 import org.gobziii.matchservice.domain.model.MatchResult
 import org.gobziii.matchservice.domain.model.Move
 import org.springframework.messaging.simp.SimpMessagingTemplate
@@ -26,14 +27,16 @@ class WebSocketMessagePublisher(
         )
     }
 
-    override fun publishMoveMade(matchId: String, move: Any) {
-        val moveDto = when (move) {
-            is Move -> MoveDTO.fromDomain(move)
-            else -> move
-        }
+    override fun publishMoveMade(matchId: String, newMove: Move, updatedMatch: Match) {
+        val boardUpdate = BoardUpdateDTO(
+            matchId = matchId,
+            newMove = MoveDTO.fromDomain(newMove),
+            board = updatedMatch.moves.map { MoveDTO.fromDomain(it) },
+            currentTurn = updatedMatch.currentTurn
+        )
         messagingTemplate.convertAndSend(
             "/topic/match/$matchId/moves",
-            moveDto
+            boardUpdate
         )
     }
 
@@ -56,3 +59,4 @@ class WebSocketMessagePublisher(
         )
     }
 }
+

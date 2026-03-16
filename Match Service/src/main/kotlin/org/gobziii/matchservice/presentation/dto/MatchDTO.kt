@@ -8,9 +8,8 @@ import org.gobziii.matchservice.domain.model.MatchResult
 import java.time.Instant
 
 data class MatchRequestDTO(
-    val deckId: String,
-    val deckCards: List<String>,
-    val mmr: Int? = 1000
+    val deckId: String? = null,
+    val mmr: Int? = null
 )
 
 data class MatchResponseDTO(
@@ -22,6 +21,7 @@ data class MatchResponseDTO(
     val moves: List<MoveDTO>,
     val result: MatchResult?,
     val startedAt: Instant?,
+    val turnDeadlineAt: Instant?,
     val finishedAt: Instant?,
     val createdAt: Instant
 ) {
@@ -36,6 +36,7 @@ data class MatchResponseDTO(
                 moves = match.moves.map { MoveDTO.fromDomain(it) },
                 result = match.result,
                 startedAt = match.startedAt,
+                turnDeadlineAt = match.turnDeadlineAt,
                 finishedAt = match.finishedAt,
                 createdAt = match.createdAt
             )
@@ -43,10 +44,6 @@ data class MatchResponseDTO(
     }
 }
 
-data class JoinMatchRequestDTO(
-    val playerId: String,
-    val deckCards: List<String>
-)
 
 @JsonTypeInfo(
     use = JsonTypeInfo.Id.NAME,

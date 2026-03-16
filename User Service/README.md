@@ -1,12 +1,11 @@
 # User Service
 
-`User Service` реализует USERS-контур для игры: регистрация по телефону (OTP-only), профиль, коллекция карт, колоды, прогресс и аудит.
+`User Service` реализует USERS-контур для игры: регистрация и вход по email, профиль, коллекция карт, колоды, прогресс и аудит.
 
 ## Что реализовано
 
-- OTP-only auth: `requestOtp`, `verifyOtp`, `refreshToken`
+- Email/password auth: `register`, `login`, `refreshToken`
 - Хранение долгоживущих данных в PostgreSQL
-- OTP-сессии и rate limits в Redis (TTL)
 - API для `profile`, `cards`, `decks`, `progress`
 - Internal API для аудита (`/api/v1/internal/audit`)
 - Flyway-миграции
@@ -14,8 +13,8 @@
 
 ## Основные эндпоинты
 
-- `POST /api/v1/auth/otp/request`
-- `POST /api/v1/auth/otp/verify`
+- `POST /api/v1/auth/register`
+- `POST /api/v1/auth/login`
 - `POST /api/v1/auth/token/refresh`
 - `GET /api/v1/profile/me`
 - `PATCH /api/v1/profile/me`

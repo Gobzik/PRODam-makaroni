@@ -152,29 +152,36 @@ deploy:
         # ── Копирование JAR-файлов ───────────────────────────────────────────────
         echo "Copying JARs..."
         scp $SCP_OPTS "$MATCH_JAR" \
-          "${DEPLOY_USER}@${DEPLOY_HOST}:${EFFECTIVE_DEPLOY_PATH}/Match\\ Service/app.jar" || {
+          "$DEPLOY_USER@$DEPLOY_HOST:\"$EFFECTIVE_DEPLOY_PATH/Match Service/app.jar\"" || {
           echo "ERROR: Failed to copy Match Service JAR"; exit 1
         }
         scp $SCP_OPTS "$USER_JAR" \
-          "${DEPLOY_USER}@${DEPLOY_HOST}:${EFFECTIVE_DEPLOY_PATH}/User\\ Service/app.jar" || {
+          "$DEPLOY_USER@$DEPLOY_HOST:\"$EFFECTIVE_DEPLOY_PATH/User Service/app.jar\"" || {
           echo "ERROR: Failed to copy User Service JAR"; exit 1
         }
         scp $SCP_OPTS "$CATALOG_JAR" \
-          "${DEPLOY_USER}@${DEPLOY_HOST}:${EFFECTIVE_DEPLOY_PATH}/Catalog\\ Service/app.jar" || {
+          "$DEPLOY_USER@$DEPLOY_HOST:\"$EFFECTIVE_DEPLOY_PATH/Catalog Service/app.jar\"" || {
           echo "ERROR: Failed to copy Catalog Service JAR"; exit 1
+        }
+
+        echo "Verifying copied JAR files on remote host..."
+        ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" \
+          "set -e; ls -lh \"$EFFECTIVE_DEPLOY_PATH/Match Service/app.jar\" \"$EFFECTIVE_DEPLOY_PATH/User Service/app.jar\" \"$EFFECTIVE_DEPLOY_PATH/Catalog Service/app.jar\"; test -s \"$EFFECTIVE_DEPLOY_PATH/Match Service/app.jar\"; test -s \"$EFFECTIVE_DEPLOY_PATH/User Service/app.jar\"; test -s \"$EFFECTIVE_DEPLOY_PATH/Catalog Service/app.jar\"" || {
+          echo "ERROR: Remote JAR verification failed"
+          exit 1
         }
 
         # ── Копирование deploy-Dockerfile'ов ────────────────────────────────────
         echo "Copying Dockerfile.deploy files..."
         scp $SCP_OPTS \
           "$CI_PROJECT_DIR/Match Service/Dockerfile.deploy" \
-          "${DEPLOY_USER}@${DEPLOY_HOST}:${EFFECTIVE_DEPLOY_PATH}/Match\\ Service/Dockerfile.deploy"
+          "$DEPLOY_USER@$DEPLOY_HOST:\"$EFFECTIVE_DEPLOY_PATH/Match Service/Dockerfile.deploy\""
         scp $SCP_OPTS \
           "$CI_PROJECT_DIR/User Service/Dockerfile.deploy" \
-          "${DEPLOY_USER}@${DEPLOY_HOST}:${EFFECTIVE_DEPLOY_PATH}/User\\ Service/Dockerfile.deploy"
+          "$DEPLOY_USER@$DEPLOY_HOST:\"$EFFECTIVE_DEPLOY_PATH/User Service/Dockerfile.deploy\""
         scp $SCP_OPTS \
           "$CI_PROJECT_DIR/Catalog Service/Dockerfile.deploy" \
-          "${DEPLOY_USER}@${DEPLOY_HOST}:${EFFECTIVE_DEPLOY_PATH}/Catalog\\ Service/Dockerfile.deploy"
+          "$DEPLOY_USER@$DEPLOY_HOST:\"$EFFECTIVE_DEPLOY_PATH/Catalog Service/Dockerfile.deploy\""
 
         # ── Копирование docker-compose файлов ───────────────────────────────────
         echo "Copying docker-compose files..."
@@ -214,11 +221,11 @@ deploy:
           '' \
           'CURRENT_STEP="pull_infra"' \
           'echo "=== Pulling infrastructure images ==="' \
-          '$COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml pull --ignore-pull-failures 2>&1 || echo "WARN: some images could not be pulled (may use cache)"' \
+          '$COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml pull --ignore-pull-failures --quiet 2>&1 || echo "WARN: some images could not be pulled (may use cache)"' \
           '' \
           'CURRENT_STEP="build_apps"' \
           'echo "=== Building application images ==="' \
-          '$COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml build 2>&1' \
+          '$COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml build --no-cache --progress=plain 2>&1 | tail -30' \
           '' \
           'CURRENT_STEP="start_infra"' \
           'echo "=== Starting infrastructure containers first ==="' \
@@ -237,6 +244,24 @@ deploy:
           '  docker ps -a 2>&1 || true' \
           '  exit 1' \
           'fi' \
+          '' \
+          'echo "=== Infra containers running ==="' \
+          'docker ps --format "table {{.Names}}\t{{.Status}}" 2>&1 || true' \
+          '' \
+          'CURRENT_STEP="start_apps_early"' \
+          'echo "=== Starting application containers early (mandatory) ==="' \
+          'set +e' \
+          '  $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml up -d match-service user-service catalog-service 2>&1' \
+          'UP_APPS_EXIT=$?' \
+          'set -e' \
+          'if [ "$UP_APPS_EXIT" != "0" ]; then' \
+          '  echo "ERROR: early app startup failed with code $UP_APPS_EXIT"' \
+          '  $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml ps 2>&1 || true' \
+          '  $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml logs --tail=120 match-service user-service catalog-service 2>&1 || true' \
+          '  exit 1' \
+          'fi' \
+          'echo "=== App containers state right after early up ==="' \
+          '$COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml ps match-service user-service catalog-service 2>&1 || true' \
           '' \
           'CURRENT_STEP="wait_users_postgres"' \
           'echo "=== Waiting users-postgres readiness for safety SQL ==="' \
@@ -266,11 +291,35 @@ deploy:
           '  echo "WARN: catalog-postgres is not ready for safety SQL yet; continue with app startup"' \
           'fi' \
           '' \
-          'CURRENT_STEP="safety_sql"' \
-          'echo "=== Ensuring required users_db tables exist (safety net) ==="' \
-          'if ! $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml exec -T users-postgres psql -U users_user -d users_db -v ON_ERROR_STOP=1 -c "CREATE TABLE IF NOT EXISTS audit_events (id VARCHAR(64) PRIMARY KEY, actor_id VARCHAR(64), request_id VARCHAR(64) NOT NULL, event_type VARCHAR(64) NOT NULL, payload_json TEXT NOT NULL, created_at TIMESTAMP NOT NULL); CREATE INDEX IF NOT EXISTS idx_audit_created_at ON audit_events(created_at DESC);" 2>&1; then' \
-          '  echo "WARN: safety SQL step failed; continuing because Flyway migrations will align schema"' \
+          'CURRENT_STEP="wait_match_postgres"' \
+          'echo "=== Waiting match postgres readiness ==="' \
+          'READY=0' \
+          'for i in $(seq 1 30); do' \
+          '  if $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml exec -T postgres pg_isready -U match_user -d match_db >/dev/null 2>&1; then' \
+          '    READY=1' \
+          '    break' \
+          '  fi' \
+          '  sleep 2' \
+          'done' \
+          'if [ "$READY" != "1" ]; then' \
+          '  echo "WARN: match postgres is not ready yet; continue with app startup"' \
           'fi' \
+          '' \
+          'CURRENT_STEP="safety_sql_users_critical"' \
+          'echo "=== Ensuring critical users_db tables for user-service ==="' \
+          'if ! $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml exec -T users-postgres psql -U users_user -d users_db -v ON_ERROR_STOP=1 -c "DO $$ BEGIN IF to_regclass('"'"'public.users'"'"') IS NOT NULL THEN ALTER TABLE users ADD COLUMN IF NOT EXISTS phone_e164 VARCHAR(20); ALTER TABLE users ALTER COLUMN phone_e164 DROP NOT NULL; END IF; END $$;" 2>&1; then' \
+          '  echo "ERROR: critical users_db safety SQL failed"' \
+          '  exit 1' \
+          'fi' \
+          'PHONE_NULLABLE="$($COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml exec -T users-postgres psql -U users_user -d users_db -t -A -c \"SELECT is_nullable FROM information_schema.columns WHERE table_name = '\''users'\'' AND column_name = '\''phone_e164'\'' LIMIT 1;\" 2>/dev/null | tr -d \"[:space:]\")"' \
+          'echo "users.phone_e164 is_nullable=${PHONE_NULLABLE:-<empty>}"' \
+          'if [ -n "$PHONE_NULLABLE" ] && [ "$PHONE_NULLABLE" != "YES" ]; then' \
+          '  echo "ERROR: users.phone_e164 is still NOT NULL after safety SQL"' \
+          '  exit 1' \
+          'fi' \
+          '' \
+          'CURRENT_STEP="safety_sql"' \
+          'echo "=== Skip users_db table bootstrap before app start (Flyway owns schema) ==="' \
           '' \
           'CURRENT_STEP="safety_sql_catalog"' \
           'echo "=== Ensuring required catalog_db tables exist (safety net) ==="' \
@@ -293,6 +342,9 @@ deploy:
           '  sleep 5' \
           'done' \
           '' \
+          'echo "=== Container state right after up ==="' \
+          'docker ps -a --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}" 2>&1 || true' \
+          '' \
           'if [ "$UP_EXIT" != "0" ]; then' \
           '  echo "ERROR: application startup failed with code $UP_EXIT"' \
           '  echo "--- Container status ---"' \
@@ -307,14 +359,28 @@ deploy:
           '$COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml ps 2>&1 || true' \
           '' \
           'CURRENT_STEP="services_check"' \
-          'echo "=== Running services check ==="' \
-          'echo "Waiting 25s for startup stabilization..."' \
-          'sleep 25' \
-          'RUNNING_SERVICES="$($COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml ps --services --status running 2>/dev/null || true)"' \
-          'echo "$RUNNING_SERVICES"' \
-          'echo "$RUNNING_SERVICES" | grep -q "^match-service$" || { echo "ERROR: match-service is not running"; $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml logs --tail=120 match-service || true; exit 1; }' \
-          'echo "$RUNNING_SERVICES" | grep -q "^user-service$" || { echo "ERROR: user-service is not running"; $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml logs --tail=120 user-service || true; exit 1; }' \
-          'echo "$RUNNING_SERVICES" | grep -q "^catalog-service$" || { echo "ERROR: catalog-service is not running"; $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml logs --tail=120 catalog-service || true; exit 1; }' \
+          'echo "=== Running services check (up to 240s) ==="' \
+          'SERVICES_OK=0' \
+          'for i in $(seq 1 24); do' \
+          '  RS="$($COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml ps --services --status running 2>/dev/null || true)"' \
+          '  echo "Attempt $i/24 — running: $RS"' \
+          '  if echo "$RS" | grep -qw "match-service" && echo "$RS" | grep -qw "user-service" && echo "$RS" | grep -qw "catalog-service"; then' \
+          '    SERVICES_OK=1' \
+          '    break' \
+          '  fi' \
+          '  sleep 10' \
+          'done' \
+          'if [ "$SERVICES_OK" != "1" ]; then' \
+          '  echo "ERROR: not all services are up after 240s"' \
+          '  RS_FINAL="$($COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml ps --services --status running 2>/dev/null || true)"' \
+          '  echo "Final running services: $RS_FINAL"' \
+          '  echo "$RS_FINAL" | grep -qw "match-service" && echo "match-service: running" || echo "match-service: NOT running"' \
+          '  echo "$RS_FINAL" | grep -qw "user-service" && echo "user-service: running" || echo "user-service: NOT running"' \
+          '  echo "$RS_FINAL" | grep -qw "catalog-service" && echo "catalog-service: running" || echo "catalog-service: NOT running"' \
+          '  $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml ps 2>&1 || true' \
+          '  $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml logs --tail=120 match-service user-service catalog-service 2>&1 || true' \
+          '  exit 1' \
+          'fi' \
           '' \
           'echo "Services are running: match-service, user-service, catalog-service"')"
 
@@ -341,16 +407,46 @@ deploy:
           '  exit 1' \
           'fi' \
           '' \
+          'echo "=== Post-deploy: waiting users-postgres readiness ==="' \
+          'for i in $(seq 1 30); do' \
+          '  if $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml exec -T users-postgres pg_isready -U users_user -d users_db >/dev/null 2>&1; then' \
+          '    break' \
+          '  fi' \
+          '  sleep 2' \
+          'done' \
+          '' \
+          'echo "=== Post-deploy: users_db schema safety sync ==="' \
+          '$COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml exec -T users-postgres psql -U users_user -d users_db -v ON_ERROR_STOP=1 -c "DO $$ BEGIN IF to_regclass('"'"'public.users'"'"') IS NOT NULL THEN ALTER TABLE users ADD COLUMN IF NOT EXISTS phone_e164 VARCHAR(20); ALTER TABLE users ALTER COLUMN phone_e164 DROP NOT NULL; END IF; END $$;" 2>&1' \
+          'if ! $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml exec -T users-postgres psql -U users_user -d users_db -c "\\dt public.audit_events" 2>&1 | grep -q "audit_events"; then' \
+          '  echo "ERROR: audit_events table is missing after post-deploy (Flyway did not apply migrations)"' \
+          '  exit 1' \
+          'fi' \
+          'PHONE_NULLABLE="$($COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml exec -T users-postgres psql -U users_user -d users_db -t -A -c \"SELECT is_nullable FROM information_schema.columns WHERE table_name = '\''users'\'' AND column_name = '\''phone_e164'\'' LIMIT 1;\" 2>/dev/null | tr -d \"[:space:]\")"' \
+          'echo "post-verify users.phone_e164 is_nullable=${PHONE_NULLABLE:-<empty>}"' \
+          'if [ -n "$PHONE_NULLABLE" ] && [ "$PHONE_NULLABLE" != "YES" ]; then' \
+          '  echo "ERROR: users.phone_e164 is still NOT NULL after post-deploy sync"' \
+          '  exit 1' \
+          'fi' \
+          '' \
           'echo "=== Post-deploy: ensuring app containers are up ==="' \
           '$COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml up -d match-service user-service catalog-service 2>&1' \
           '' \
-          'echo "=== Post-deploy: waiting 20s and checking running services ==="' \
-          'sleep 20' \
+          'echo "=== Post-deploy: waiting 120s max for services ==="' \
+          'SERVICES_OK=0' \
+          'for i in $(seq 1 12); do' \
+          '  RS="$($COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml ps --services --status running 2>/dev/null || true)"' \
+          '  echo "Post-verify attempt $i/12 — running: $RS"' \
+          '  if echo "$RS" | grep -qw "match-service" && echo "$RS" | grep -qw "user-service" && echo "$RS" | grep -qw "catalog-service"; then' \
+          '    SERVICES_OK=1' \
+          '    break' \
+          '  fi' \
+          '  sleep 10' \
+          'done' \
           'RUNNING_SERVICES="$($COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml ps --services --status running 2>/dev/null || true)"' \
           'echo "$RUNNING_SERVICES"' \
-          'echo "$RUNNING_SERVICES" | grep -q "^match-service$" || { echo "ERROR: match-service is not running after post-verify"; $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml logs --tail=120 match-service || true; exit 1; }' \
-          'echo "$RUNNING_SERVICES" | grep -q "^user-service$" || { echo "ERROR: user-service is not running after post-verify"; $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml logs --tail=120 user-service || true; exit 1; }' \
-          'echo "$RUNNING_SERVICES" | grep -q "^catalog-service$" || { echo "ERROR: catalog-service is not running after post-verify"; $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml logs --tail=120 catalog-service || true; exit 1; }' \
+          'echo "$RUNNING_SERVICES" | grep -q "match-service" || { echo "ERROR: match-service is not running after post-verify"; $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml logs --tail=120 match-service || true; exit 1; }' \
+          'echo "$RUNNING_SERVICES" | grep -q "user-service" || { echo "ERROR: user-service is not running after post-verify"; $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml logs --tail=120 user-service || true; exit 1; }' \
+          'echo "$RUNNING_SERVICES" | grep -q "catalog-service" || { echo "ERROR: catalog-service is not running after post-verify"; $COMPOSE_BIN -f docker-compose.yml -f docker-compose.deploy.yml logs --tail=120 catalog-service || true; exit 1; }' \
           '' \
           'echo "Post-deploy verification passed"')"
 

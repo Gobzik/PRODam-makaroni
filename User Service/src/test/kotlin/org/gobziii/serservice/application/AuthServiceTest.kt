@@ -1,22 +1,24 @@
 package org.gobziii.serservice.application
 
 import com.fasterxml.jackson.databind.ObjectMapper
-import org.gobziii.serservice.application.port.output.OtpStore
-import org.gobziii.serservice.application.port.output.RateLimitStore
 import org.gobziii.serservice.application.service.AuditService
 import org.gobziii.serservice.application.service.AuthService
 import org.gobziii.serservice.config.AuthProperties
-import org.gobziii.serservice.domain.exception.TooManyRequestsException
-import org.gobziii.serservice.domain.model.OtpSession
+import org.gobziii.serservice.domain.exception.ValidationException
 import org.gobziii.serservice.infrastructure.persistence.entity.RefreshTokenEntity
 import org.gobziii.serservice.infrastructure.persistence.entity.UserEntity
+import org.gobziii.serservice.infrastructure.persistence.entity.DeckEntity
+import org.gobziii.serservice.infrastructure.persistence.entity.CardOwnershipEntity
 import org.gobziii.serservice.infrastructure.persistence.repository.AuditEventJpaRepository
 import org.gobziii.serservice.infrastructure.persistence.repository.CardOwnershipJpaRepository
 import org.gobziii.serservice.infrastructure.persistence.repository.DeckJpaRepository
 import org.gobziii.serservice.infrastructure.persistence.repository.PlayerProgressJpaRepository
 import org.gobziii.serservice.infrastructure.persistence.repository.RefreshTokenJpaRepository
 import org.gobziii.serservice.infrastructure.persistence.repository.UserJpaRepository
+import org.gobziii.serservice.infrastructure.service.CatalogClient
 import org.gobziii.serservice.infrastructure.service.JwtService
+import org.gobziii.serservice.presentation.dto.LoginRequest
+import org.gobziii.serservice.presentation.dto.RegisterRequest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -26,31 +28,113 @@ import org.junit.jupiter.api.assertThrows
 import org.mockito.kotlin.any
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
-import java.time.Instant
 import java.util.Optional
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder
 
 class AuthServiceTest {
 
     @Test
-    fun `request-verify-refresh flow works`() {
+    fun `register creates deck named Колода 1 and unlocks starter cards`() {
         val userRepository = mock<UserJpaRepository>()
         val progressRepository = mock<PlayerProgressJpaRepository>()
         val cardsRepository = mock<CardOwnershipJpaRepository>()
         val deckRepository = mock<DeckJpaRepository>()
         val refreshRepository = mock<RefreshTokenJpaRepository>()
         val auditRepository = mock<AuditEventJpaRepository>()
+        val catalogClient = mock<CatalogClient>()
+        val passwordEncoder = BCryptPasswordEncoder()
 
-        val users = mutableMapOf<String, UserEntity>()
-        val refreshTokens = mutableMapOf<String, RefreshTokenEntity>()
+        val usersByEmail = mutableMapOf<String, UserEntity>()
+        val usersById = mutableMapOf<String, UserEntity>()
+        val savedDecks = mutableListOf<DeckEntity>()
+        val savedOwnerships = mutableListOf<CardOwnershipEntity>()
 
-        whenever(userRepository.findByPhoneE164("+79991234567")).thenReturn(Optional.empty())
+        whenever(userRepository.existsByEmailIgnoreCase(any<String>())).thenAnswer {
+            usersByEmail.containsKey((it.arguments[0] as String).lowercase())
+        }
         whenever(userRepository.save(any<UserEntity>())).thenAnswer {
             val entity = it.arguments[0] as UserEntity
-            users[entity.id] = entity
+            usersByEmail[entity.email.lowercase()] = entity
+            usersById[entity.id] = entity
             entity
         }
         whenever(userRepository.findById(any<String>())).thenAnswer {
-            Optional.ofNullable(users[it.arguments[0] as String])
+            Optional.ofNullable(usersById[it.arguments[0] as String])
+        }
+
+        whenever(cardsRepository.findByUserId(any<String>())).thenReturn(emptyList())
+        whenever(cardsRepository.saveAll(any<List<CardOwnershipEntity>>())).thenAnswer {
+            val list = it.arguments[0] as List<CardOwnershipEntity>
+            savedOwnerships.addAll(list)
+            list
+        }
+        whenever(deckRepository.save(any<DeckEntity>())).thenAnswer {
+            val deck = it.arguments[0] as DeckEntity
+            savedDecks.add(deck)
+            deck
+        }
+
+        val props = AuthProperties(
+            jwtSecret = "test-secret-key-at-least-32-characters-long",
+            passwordMinLength = 8,
+            internalAuditToken = "test"
+        )
+
+        val service = AuthService(
+            userRepository = userRepository,
+            progressRepository = progressRepository,
+            cardOwnershipRepository = cardsRepository,
+            deckRepository = deckRepository,
+            refreshTokenRepository = refreshRepository,
+            jwtService = JwtService(props),
+            auditService = AuditService(auditRepository, ObjectMapper()),
+            authProperties = props,
+            passwordEncoder = passwordEncoder,
+            catalogClient = catalogClient
+        )
+
+        service.register(
+            RegisterRequest(
+                email = "starter@example.com",
+                password = "StrongPass123",
+                displayName = "Starter"
+            ),
+            "req-starter"
+        )
+
+        assertTrue(savedDecks.any { it.name == "Колода 1" })
+        assertEquals(setOf("CARD_001", "CARD_002", "CARD_003", "CARD_004", "CARD_005"), savedOwnerships.map { it.cardId }.toSet())
+    }
+
+    @Test
+    fun `register-login-refresh flow works`() {
+        val userRepository = mock<UserJpaRepository>()
+        val progressRepository = mock<PlayerProgressJpaRepository>()
+        val cardsRepository = mock<CardOwnershipJpaRepository>()
+        val deckRepository = mock<DeckJpaRepository>()
+        val refreshRepository = mock<RefreshTokenJpaRepository>()
+        val auditRepository = mock<AuditEventJpaRepository>()
+        val catalogClient = mock<CatalogClient>().also { whenever(it.fetchCards(any())).thenReturn(emptyList()) }
+        val passwordEncoder = BCryptPasswordEncoder()
+
+        val usersByEmail = mutableMapOf<String, UserEntity>()
+        val usersById = mutableMapOf<String, UserEntity>()
+        val refreshTokens = mutableMapOf<String, RefreshTokenEntity>()
+
+        whenever(userRepository.existsByEmailIgnoreCase(any<String>())).thenAnswer {
+            usersByEmail.containsKey((it.arguments[0] as String).lowercase())
+        }
+        whenever(userRepository.findByEmailIgnoreCase(any<String>())).thenAnswer {
+            Optional.ofNullable(usersByEmail[(it.arguments[0] as String).lowercase()])
+        }
+        whenever(userRepository.save(any<UserEntity>())).thenAnswer {
+            val entity = it.arguments[0] as UserEntity
+            usersByEmail[entity.email.lowercase()] = entity
+            usersById[entity.id] = entity
+            entity
+        }
+        whenever(userRepository.findById(any<String>())).thenAnswer {
+            Optional.ofNullable(usersById[it.arguments[0] as String])
         }
         whenever(refreshRepository.save(any<RefreshTokenEntity>())).thenAnswer {
             val entity = it.arguments[0] as RefreshTokenEntity
@@ -63,9 +147,7 @@ class AuthServiceTest {
 
         val props = AuthProperties(
             jwtSecret = "test-secret-key-at-least-32-characters-long",
-            otpRequestsPerPhonePerHour = 20,
-            otpRequestsPerIpPerHour = 20,
-            returnDebugOtp = true,
+            passwordMinLength = 8,
             internalAuditToken = "test"
         )
 
@@ -75,17 +157,30 @@ class AuthServiceTest {
             cardOwnershipRepository = cardsRepository,
             deckRepository = deckRepository,
             refreshTokenRepository = refreshRepository,
-            otpStore = InMemoryOtpStore(),
-            rateLimitStore = InMemoryRateLimitStore(),
             jwtService = JwtService(props),
             auditService = AuditService(auditRepository, ObjectMapper()),
-            authProperties = props
+            authProperties = props,
+            passwordEncoder = passwordEncoder,
+            catalogClient = catalogClient
         )
 
-        val otp = service.requestOtp("+79991234567", "device-1", "127.0.0.1", "req-1")
-        assertNotNull(otp.debugOtpCode)
+        val registered = service.register(
+            RegisterRequest(
+                email = "makar@example.com",
+                password = "StrongPass123",
+                displayName = "Makar"
+            ),
+            "req-1"
+        )
+        assertNotNull(registered.accessToken)
 
-        val token = service.verifyOtp(otp.otpSessionId, "+79991234567", otp.debugOtpCode!!, "req-2")
+        val token = service.login(
+            LoginRequest(
+                email = "makar@example.com",
+                password = "StrongPass123"
+            ),
+            "req-2"
+        )
         assertTrue(token.accessToken.isNotBlank())
         assertTrue(token.refreshToken.isNotBlank())
 
@@ -95,19 +190,21 @@ class AuthServiceTest {
     }
 
     @Test
-    fun `rate limit works for otp requests`() {
+    fun `register rejects weak password`() {
         val userRepository = mock<UserJpaRepository>()
         val progressRepository = mock<PlayerProgressJpaRepository>()
         val cardsRepository = mock<CardOwnershipJpaRepository>()
         val deckRepository = mock<DeckJpaRepository>()
         val refreshRepository = mock<RefreshTokenJpaRepository>()
         val auditRepository = mock<AuditEventJpaRepository>()
+        val catalogClient = mock<CatalogClient>().also { whenever(it.fetchCards(any())).thenReturn(emptyList()) }
+        val passwordEncoder = BCryptPasswordEncoder()
+
+        whenever(userRepository.existsByEmailIgnoreCase(any<String>())).thenReturn(false)
 
         val props = AuthProperties(
             jwtSecret = "test-secret-key-at-least-32-characters-long",
-            otpRequestsPerPhonePerHour = 1,
-            otpRequestsPerIpPerHour = 20,
-            returnDebugOtp = true,
+            passwordMinLength = 8,
             internalAuditToken = "test"
         )
 
@@ -117,42 +214,24 @@ class AuthServiceTest {
             cardOwnershipRepository = cardsRepository,
             deckRepository = deckRepository,
             refreshTokenRepository = refreshRepository,
-            otpStore = InMemoryOtpStore(),
-            rateLimitStore = InMemoryRateLimitStore(),
             jwtService = JwtService(props),
             auditService = AuditService(auditRepository, ObjectMapper()),
-            authProperties = props
+            authProperties = props,
+            passwordEncoder = passwordEncoder,
+            catalogClient = catalogClient
         )
 
-        service.requestOtp("+79991234567", null, "127.0.0.1", "req-1")
-        assertThrows<TooManyRequestsException> {
-            service.requestOtp("+79991234567", null, "127.0.0.1", "req-2")
-        }
-    }
-
-    private class InMemoryOtpStore : OtpStore {
-        private val sessions = mutableMapOf<String, OtpSession>()
-
-        override fun save(session: OtpSession, ttlSeconds: Long) {
-            sessions[session.sessionId] = session.copy(expiresAt = Instant.now().plusSeconds(ttlSeconds))
-        }
-
-        override fun find(sessionId: String): OtpSession? = sessions[sessionId]
-
-        override fun delete(sessionId: String) {
-            sessions.remove(sessionId)
-        }
-    }
-
-    private class InMemoryRateLimitStore : RateLimitStore {
-        private val counters = mutableMapOf<String, Long>()
-        override fun increment(key: String, windowSeconds: Long): Long {
-            val next = (counters[key] ?: 0) + 1
-            counters[key] = next
-            return next
+        assertThrows<ValidationException> {
+            service.register(
+                RegisterRequest(
+                    email = "makar@example.com",
+                    password = "weakpass",
+                    displayName = "Makar"
+                ),
+                "req-1"
+            )
         }
     }
 }
-
 
 

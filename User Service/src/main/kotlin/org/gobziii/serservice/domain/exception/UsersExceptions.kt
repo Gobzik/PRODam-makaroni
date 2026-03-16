@@ -7,4 +7,5 @@ class ForbiddenException(message: String) : UsersServiceException(message)
 class ValidationException(message: String) : UsersServiceException(message)
 class NotFoundException(message: String) : UsersServiceException(message)
 class TooManyRequestsException(message: String) : UsersServiceException(message)
+class CatalogUnavailableException(message: String) : UsersServiceException(message)
 
