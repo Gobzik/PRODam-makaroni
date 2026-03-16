@@ -144,7 +144,7 @@ class UserService(
         val cards = cardsRepository.findByUserId(userId)
 
         return ProgressResponse(
-            id = stableNumericId(user.id),
+            userId = user.id,
             username = user.displayName,
             avatarUrl = user.avatarUrl,
             rankTitle = rankTitle(progress.rating),
@@ -502,11 +502,10 @@ class UserService(
         )
     }
 
-    fun removeFriend(playerId: String, friendNumericId: Long) {
-        val friendId = friendRepository.findByPlayerId(playerId)
-            .firstOrNull { stableNumericId(it.friendId) == friendNumericId }
-            ?.friendId
-            ?: throw NotFoundException("Friend not found")
+    fun removeFriend(playerId: String, friendId: String) {
+        if (!friendRepository.existsByPlayerIdAndFriendId(playerId, friendId)) {
+            throw NotFoundException("Friend not found")
+        }
         friendRepository.deleteByPlayerIdAndFriendId(playerId, friendId)
         friendRepository.deleteByPlayerIdAndFriendId(friendId, playerId)
     }

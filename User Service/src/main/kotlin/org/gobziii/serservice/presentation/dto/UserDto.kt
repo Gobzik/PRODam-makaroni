@@ -89,8 +89,8 @@ data class AddUserCardResponse(
 
 @Schema(description = "Прогресс пользователя")
 data class ProgressResponse(
-    @field:Schema(description = "Стабильный numeric ID игрока", example = "78012001")
-    val id: Long,
+    @field:Schema(description = "Внутренний ID пользователя (UUID)", example = "7dc8f5da-0e4f-4c80-8773-53de4ad2f8d2")
+    val userId: String,
     @field:Schema(description = "Имя игрока", example = "Makar")
     val username: String,
     @field:Schema(description = "URL аватара", nullable = true, example = "https://cdn.example.com/avatar/7dc8.png")

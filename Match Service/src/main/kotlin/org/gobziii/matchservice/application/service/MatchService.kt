@@ -58,14 +58,18 @@ class MatchService(
         if (request.gameMode == MatchGameMode.MATCHMAKING && request.startWithBot) {
             val modifiers = resolveModifiers(request.requestedModifiers)
             val boardElements = matchModifiersService.generateBoardElements(modifiers)
-            return botMatchService.createBotMatch(request, modifiers, boardElements)
+            val matchId = botMatchService.createBotMatch(request, modifiers, boardElements)
+            processBotTurnsIfNeeded(matchId)
+            return matchId
         }
 
         when (request.gameMode) {
             MatchGameMode.BOT -> {
                 val modifiers = resolveModifiers(request.requestedModifiers)
                 val boardElements = matchModifiersService.generateBoardElements(modifiers)
-                return botMatchService.createBotMatch(request, modifiers, boardElements)
+                val matchId = botMatchService.createBotMatch(request, modifiers, boardElements)
+                processBotTurnsIfNeeded(matchId)
+                return matchId
             }
 
             MatchGameMode.FRIEND -> {

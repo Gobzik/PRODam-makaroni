@@ -332,6 +332,28 @@ class MatchServiceLogicTest {
     }
 
     @Test
+    fun `findMatch triggers bot opening move when immediate bot match starts with BOT_AI turn`() {
+        val repo = FakeMatchRepository()
+        val botMatchService = FakeBotMatchService(repo, firstTurnPlayerId = BotMatchService.BOT_PLAYER_ID)
+        val service = MatchService(repo, FakeMatchmakingQueue(), NoopPublisher(), botMatchService, cardStatsProvider)
+
+        val matchId = service.findMatch(
+            MatchmakingRequest(
+                playerId = "p1",
+                deckId = "d1",
+                deckCards = listOf("a", "b", "c", "d", "e"),
+                mmr = 1000,
+                gameMode = org.gobziii.matchservice.domain.model.MatchGameMode.BOT
+            )
+        )
+
+        val createdMatch = repo.findById(matchId)!!
+        assertEquals(1, createdMatch.moves.size)
+        assertEquals(BotMatchService.BOT_PLAYER_ID, createdMatch.moves.single().playerId)
+        assertEquals("p1", createdMatch.currentTurn)
+    }
+
+    @Test
     fun `findMatch normalizes requested modifiers for bot match`() {
         val repo = FakeMatchRepository()
         val botMatchService = FakeBotMatchService(repo)

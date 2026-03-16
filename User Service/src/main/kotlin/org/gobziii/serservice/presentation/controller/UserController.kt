@@ -311,9 +311,9 @@ class UserController(
     }
 
     @DeleteMapping("/players/me/friends/{friendId}")
-    @Operation(tags = ["Social"], summary = "Удалить друга", description = "Удаляет друга текущего игрока по numeric friendId")
+    @Operation(tags = ["Social"], summary = "Удалить друга", description = "Удаляет друга текущего игрока по userId друга")
     fun deleteFriend(
-        @PathVariable friendId: Long,
+        @PathVariable friendId: String,
         @Parameter(hidden = true) @RequestAttribute("userId") userId: String
     ): ResponseEntity<Void> {
         userService.removeFriend(userId, friendId)

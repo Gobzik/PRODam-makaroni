@@ -2,6 +2,7 @@ package org.gobziii.serservice.application
 
 import org.gobziii.serservice.application.service.AuditService
 import org.gobziii.serservice.application.service.UserService
+import org.gobziii.serservice.domain.exception.NotFoundException
 import org.gobziii.serservice.domain.model.UserStatus
 import org.gobziii.serservice.infrastructure.persistence.entity.FriendRequestEntity
 import org.gobziii.serservice.infrastructure.persistence.entity.UserEntity
@@ -18,6 +19,7 @@ import org.gobziii.serservice.infrastructure.service.MatchClient
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 import org.mockito.kotlin.any
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
@@ -101,6 +103,45 @@ class UserServiceFriendRequestsTest {
         verify(friendRepository, times(2)).save(any())
         verify(friendRequestRepository).deleteByRequesterIdAndRecipientId(requesterId, recipientId)
         verify(friendRequestRepository).deleteByRequesterIdAndRecipientId(recipientId, requesterId)
+    }
+
+    @Test
+    fun `removeFriend deletes friendship by friend userId`() {
+        val userRepository = mock<UserJpaRepository>()
+        val friendRequestRepository = mock<FriendRequestJpaRepository>()
+        val friendRepository = mock<PlayerFriendJpaRepository>()
+
+        val service = createService(
+            userRepository = userRepository,
+            friendRepository = friendRepository,
+            friendRequestRepository = friendRequestRepository
+        )
+
+        whenever(friendRepository.existsByPlayerIdAndFriendId(eq("user-1"), eq("user-2"))).thenReturn(true)
+
+        service.removeFriend("user-1", "user-2")
+
+        verify(friendRepository).deleteByPlayerIdAndFriendId("user-1", "user-2")
+        verify(friendRepository).deleteByPlayerIdAndFriendId("user-2", "user-1")
+    }
+
+    @Test
+    fun `removeFriend throws not found when userId is not in friends`() {
+        val userRepository = mock<UserJpaRepository>()
+        val friendRequestRepository = mock<FriendRequestJpaRepository>()
+        val friendRepository = mock<PlayerFriendJpaRepository>()
+
+        val service = createService(
+            userRepository = userRepository,
+            friendRepository = friendRepository,
+            friendRequestRepository = friendRequestRepository
+        )
+
+        whenever(friendRepository.existsByPlayerIdAndFriendId(eq("user-1"), eq("user-404"))).thenReturn(false)
+
+        assertThrows<NotFoundException> {
+            service.removeFriend("user-1", "user-404")
+        }
     }
 
     private fun createService(

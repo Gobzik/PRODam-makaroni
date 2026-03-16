@@ -27,8 +27,8 @@
 - `GET /api/v1/progress`
 - `GET /api/v1/players/me/friends`
 - `POST /api/v1/players/me/friends`
-- `DELETE /api/v1/players/me/friends/{friendId}`
-- `GET /api/v1/players/me/friends/{friendId}/profile`
+- `DELETE /api/v1/players/me/friends/{friendUserId}`
+- `GET /api/v1/players/me/friends/{friendUserId}/profile`
 - `GET /api/v1/internal/audit` (требует `X-Internal-Token`)
 - `POST /api/v1/internal/social/friend-match-context` (требует `X-Internal-Token`)
 - `GET /api/v1/health`
