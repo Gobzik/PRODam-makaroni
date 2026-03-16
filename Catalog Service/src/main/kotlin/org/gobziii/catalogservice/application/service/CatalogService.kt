@@ -123,6 +123,12 @@ class CatalogService(
         return response
     }
 
+    @Transactional
+    fun getCardsByIds(ids: List<String>): List<CardResponse> {
+        if (ids.isEmpty()) return emptyList()
+        return cardRepository.findAllById(ids).map { it.toResponse() }
+    }
+
     private fun validateCard(card: CardEntity) {
         balanceRules.validateSides(card.topPower, card.rightPower, card.bottomPower, card.leftPower)
         rarityRules.validate(card.rarity, card.topPower, card.rightPower, card.bottomPower, card.leftPower)

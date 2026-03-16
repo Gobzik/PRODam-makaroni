@@ -132,6 +132,22 @@ class CatalogController(
         @RequestParam(defaultValue = "0") @Min(0) offset: Int
     ): List<CardResponse> = catalogService.listCards(rarity, query, limit, offset)
 
+    @GetMapping("/cards/batch")
+    @Operation(
+        summary = "Карты по списку ID",
+        description = "Возвращает карты по переданному списку идентификаторов. Используется внутренними сервисами для захвата карт в Triple Triad."
+    )
+    @ApiResponses(
+        ApiResponse(responseCode = "200", description = "Список найденных карт (отсутствующие ID пропускаются)",
+            content = [Content(array = ArraySchema(schema = Schema(implementation = CardResponse::class)))]),
+        ApiResponse(responseCode = "400", description = "Невалидные параметры запроса",
+            content = [Content(schema = Schema(implementation = ErrorResponse::class))])
+    )
+    fun getCardsByIds(
+        @Parameter(description = "Список ID карт (до 20)", example = "CARD_001,CARD_002")
+        @RequestParam ids: List<String>
+    ): List<CardResponse> = catalogService.getCardsByIds(ids)
+
     @GetMapping("/cards/{cardId}")
     @Operation(
         summary = "Карта по ID",

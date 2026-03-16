@@ -44,9 +44,8 @@ class MatchCatalogCardService(
             val type = object : ParameterizedTypeReference<List<CatalogCardResponse>>() {}
             val cards = client.get()
                 .uri { builder ->
-                    builder.path("/api/v1/cards")
-                        .queryParam("limit", unresolved.size.coerceAtLeast(50))
-                        .queryParam("offset", 0)
+                    builder.path("/api/v1/cards/batch")
+                        .queryParam("ids", unresolved.joinToString(","))
                         .build()
                 }
                 .retrieve()
@@ -56,7 +55,15 @@ class MatchCatalogCardService(
                 .associateBy { it.id }
             cache.putAll(cards)
         } catch (ex: Exception) {
-            log.warn("Failed to bulk resolve cards from catalog: {}", ex.message)
+            log.warn("Failed to batch resolve cards from catalog: {}", ex.message)
+            // Fallback: resolve each card individually
+            unresolved.forEach { cardId ->
+                try {
+                    resolve(cardId)
+                } catch (fallbackEx: Exception) {
+                    log.warn("Failed to resolve card {} individually: {}", cardId, fallbackEx.message)
+                }
+            }
         }
 
         return cardIds.mapNotNull { id -> cache[id]?.let { id to it } }.toMap()
