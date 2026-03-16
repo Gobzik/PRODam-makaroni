@@ -20,6 +20,19 @@ class MatchResultPersistenceService(
 ) {
 
     @Transactional
+    fun persistForFinishedMatchPlayers(match: Match) {
+        if (match.status != MatchStatus.FINISHED || match.result == null) {
+            throw MatchOperationException("Match is not finished")
+        }
+
+        sequenceOf(match.player1Id, match.player2Id)
+            .filterNotNull()
+            .filter { it != BotMatchService.BOT_PLAYER_ID }
+            .distinct()
+            .forEach { playerId -> persistResult(match, playerId) }
+    }
+
+    @Transactional
     fun persistResult(match: Match, playerId: String): PersistMatchResultResponseDTO {
         if (match.status != MatchStatus.FINISHED || match.result == null) {
             throw MatchOperationException("Match is not finished")

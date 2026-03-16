@@ -141,10 +141,10 @@ class MatchController(
     )
     fun persistMatchResult(
         @PathVariable matchId: String,
-        @RequestBody request: PersistMatchResultRequestDTO
+        @Parameter(hidden = true) @RequestAttribute("userId") playerId: String
     ): ResponseEntity<PersistMatchResultResponseDTO> {
         val match = matchUseCase.getMatch(matchId)
-        val response = matchResultPersistenceService.persistResult(match, request.playerId)
+        val response = matchResultPersistenceService.persistResult(match, playerId)
         return ResponseEntity.ok(response)
     }
 

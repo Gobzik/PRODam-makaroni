@@ -29,7 +29,8 @@ class MatchService(
     private val matchmakingQueue: MatchmakingQueue,
     private val messagePublisher: MessagePublisher,
     private val botMatchService: BotMatchService,
-    private val cardStatsProvider: MatchCardStatsProvider
+    private val cardStatsProvider: MatchCardStatsProvider,
+    private val matchResultPersistenceService: MatchResultPersistenceService? = null
 ) : MatchUseCase {
 
     companion object {
@@ -183,6 +184,7 @@ class MatchService(
         val savedMatch = matchRepository.update(updatedMatch)
 
         messagePublisher.publishMatchFinished(matchId, result)
+        matchResultPersistenceService?.persistForFinishedMatchPlayers(savedMatch)
 
         return savedMatch
     }
@@ -365,6 +367,7 @@ class MatchService(
 
         matchRepository.update(finishedMatch)
         messagePublisher.publishMatchFinished(matchId, timeoutResult)
+        matchResultPersistenceService?.persistForFinishedMatchPlayers(finishedMatch)
         logger.info("Match {} finished by timeout, loser={}, winner={}", matchId, loserId, winnerId)
     }
 
