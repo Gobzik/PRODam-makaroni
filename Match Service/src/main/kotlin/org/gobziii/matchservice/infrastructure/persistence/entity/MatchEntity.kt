@@ -34,7 +34,7 @@ class MatchEntity(
     @Column(name = "current_turn")
     var currentTurn: String?,
 
-    @OneToMany(mappedBy = "match", cascade = [CascadeType.ALL], fetch = FetchType.EAGER)
+    @OneToMany(mappedBy = "match", cascade = [CascadeType.ALL], fetch = FetchType.EAGER, orphanRemoval = true)
     var moves: MutableList<MoveEntity> = mutableListOf(),
 
     @Enumerated(EnumType.STRING)

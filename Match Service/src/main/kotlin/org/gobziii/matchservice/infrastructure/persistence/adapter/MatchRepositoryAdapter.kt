@@ -2,7 +2,10 @@ package org.gobziii.matchservice.infrastructure.persistence.adapter
 
 import org.gobziii.matchservice.application.port.output.MatchRepository
 import org.gobziii.matchservice.domain.model.Match
+import org.gobziii.matchservice.domain.model.Move
 import org.gobziii.matchservice.domain.model.MatchStatus
+import org.gobziii.matchservice.infrastructure.persistence.entity.MatchEntity
+import org.gobziii.matchservice.infrastructure.persistence.entity.MoveEntity
 import org.gobziii.matchservice.infrastructure.persistence.mapper.MatchMapper
 import org.gobziii.matchservice.infrastructure.persistence.repository.SpringDataMatchRepository
 import org.springframework.stereotype.Component
@@ -42,7 +45,9 @@ class MatchRepositoryAdapter(
     }
 
     override fun update(match: Match): Match {
-        val entity = mapper.toEntity(match)
+        val entity = repository.findById(match.id)
+            .map { existing -> existing.applyDomainState(match) }
+            .orElseGet { mapper.toEntity(match) }
         val updated = repository.save(entity)
         return mapper.toDomain(updated)
     }
@@ -54,5 +59,43 @@ class MatchRepositoryAdapter(
     override fun findMatchesStartedBetween(start: Instant, end: Instant): List<Match> {
         return repository.findMatchesStartedBetween(start, end)
             .map { mapper.toDomain(it) }
+    }
+
+    private fun MatchEntity.applyDomainState(match: Match): MatchEntity {
+        status = match.status
+        currentTurn = match.currentTurn
+        result = match.result
+        startedAt = match.startedAt
+        turnDeadlineAt = match.turnDeadlineAt
+        finishedAt = match.finishedAt
+        createdAt = match.createdAt
+        syncMoves(match.moves)
+        return this
+    }
+
+    private fun MatchEntity.syncMoves(domainMoves: List<Move>) {
+        val existingByMoveId = moves.groupBy { it.moveId }
+
+        val syncedMoves = domainMoves.map { move ->
+            val entity = existingByMoveId[move.moveId]?.firstOrNull()
+                ?: MoveEntity(
+                    match = this,
+                    playerId = move.playerId,
+                    moveId = move.moveId,
+                    cardId = move.cardId,
+                    position = move.position,
+                    createdAt = move.timestamp
+                )
+
+            entity.match = this
+            entity.playerId = move.playerId
+            entity.cardId = move.cardId
+            entity.position = move.position
+            entity.createdAt = move.timestamp
+            entity
+        }
+
+        moves.clear()
+        moves.addAll(syncedMoves)
     }
 }

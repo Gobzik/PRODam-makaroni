@@ -10,6 +10,15 @@ import org.springframework.stereotype.Component
 class MatchMapper {
 
     fun toDomain(entity: MatchEntity): Match {
+        val deduplicatedMoves = entity.moves
+            .fold(linkedMapOf<Int, Move>()) { acc, moveEntity ->
+                acc[moveEntity.position] = toDomain(moveEntity)
+                acc
+            }
+            .toSortedMap()
+            .values
+            .toMutableList()
+
         return Match(
             id = entity.id,
             player1Id = entity.player1Id,
@@ -18,7 +27,7 @@ class MatchMapper {
             player2Deck = entity.player2Deck.takeIf { entity.player2Id.isNotEmpty() },
             status = entity.status,
             currentTurn = entity.currentTurn,
-            moves = entity.moves.map { toDomain(it) }.toMutableList(),
+            moves = deduplicatedMoves,
             result = entity.result,
             startedAt = entity.startedAt,
             turnDeadlineAt = entity.turnDeadlineAt,
