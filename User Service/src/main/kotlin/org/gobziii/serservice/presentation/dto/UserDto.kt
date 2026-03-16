@@ -119,6 +119,68 @@ data class ProgressResponse(
     val updatedAt: Instant
 )
 
+@Schema(description = "Ответ лидерборда игроков")
+data class LeaderboardResponse(
+    @field:Schema(description = "Количество записей после фильтрации", example = "128")
+    val total: Int,
+    @field:Schema(description = "Лимит страницы", example = "20")
+    val limit: Int,
+    @field:Schema(description = "Смещение страницы", example = "0")
+    val offset: Int,
+    @field:Schema(description = "Поле сортировки")
+    val sortBy: LeaderboardSortBy,
+    @field:Schema(description = "Направление сортировки")
+    val sortDir: SortDirection,
+    @field:Schema(description = "Записи лидерборда")
+    val items: List<LeaderboardEntryResponse>
+)
+
+@Schema(description = "Запись игрока в лидерборде")
+data class LeaderboardEntryResponse(
+    @field:Schema(description = "Позиция в выдаче с учетом offset", example = "1")
+    val position: Int,
+    @field:Schema(description = "Внутренний ID пользователя", example = "7dc8f5da-0e4f-4c80-8773-53de4ad2f8d2")
+    val userId: String,
+    @field:Schema(description = "Имя игрока", example = "Makar")
+    val username: String,
+    @field:Schema(description = "URL аватара", nullable = true)
+    val avatarUrl: String?,
+    @field:Schema(description = "Название ранга", example = "Gold")
+    val rankTitle: String,
+    @field:Schema(description = "Рейтинг", example = "1210")
+    val rating: Int,
+    @field:Schema(description = "Победы", example = "17")
+    val wins: Int,
+    @field:Schema(description = "Поражения", example = "9")
+    val losses: Int,
+    @field:Schema(description = "Win rate в процентах", example = "65.38")
+    val winRate: Float,
+    @field:Schema(description = "Количество сыгранных матчей", example = "26")
+    val matchesPlayed: Int,
+    @field:Schema(description = "Уровень", example = "8")
+    val level: Int,
+    @field:Schema(description = "Монеты", example = "420")
+    val coins: Int,
+    @field:Schema(description = "Время обновления прогресса", example = "2026-03-14T19:55:15Z")
+    val updatedAt: Instant
+)
+
+enum class LeaderboardSortBy {
+    RATING,
+    WINS,
+    LOSSES,
+    WIN_RATE,
+    MATCHES_PLAYED,
+    LEVEL,
+    COINS,
+    UPDATED_AT
+}
+
+enum class SortDirection {
+    ASC,
+    DESC
+}
+
 @Schema(description = "Запись аудита внутреннего API")
 data class AuditEventResponse(
     @field:Schema(description = "ID события", example = "audit_34766")

@@ -24,6 +24,7 @@ import org.gobziii.serservice.presentation.dto.FriendProfileResponse
 import org.gobziii.serservice.presentation.dto.InternalFriendMatchContextRequest
 import org.gobziii.serservice.presentation.dto.InternalFriendMatchContextResponse
 import org.gobziii.serservice.presentation.dto.InternalMatchProgressSyncRequest
+import org.gobziii.serservice.presentation.dto.LeaderboardResponse
 import org.gobziii.serservice.presentation.dto.ProgressResponse
 import org.gobziii.serservice.presentation.dto.UpsertDeckRequest
 import org.springframework.http.ResponseEntity
@@ -116,6 +117,34 @@ class UserController(
     )
     fun getProgress(@Parameter(hidden = true) @RequestAttribute("userId") userId: String): ResponseEntity<ProgressResponse> {
         return ResponseEntity.ok(userService.getProgress(userId))
+    }
+
+    @GetMapping("/players/leaderboard")
+    @Operation(
+        tags = ["Players"],
+        summary = "Лидерборд игроков",
+        description = "Возвращает рейтинг игроков с фильтрацией и сортировкой по выбранному признаку"
+    )
+    fun getLeaderboard(
+        @RequestParam(required = false) username: String?,
+        @RequestParam(required = false) minRating: Int?,
+        @RequestParam(required = false) maxRating: Int?,
+        @RequestParam(defaultValue = "rating") sortBy: String,
+        @RequestParam(defaultValue = "desc") sortDir: String,
+        @RequestParam(defaultValue = "50") limit: Int,
+        @RequestParam(defaultValue = "0") offset: Int
+    ): ResponseEntity<LeaderboardResponse> {
+        return ResponseEntity.ok(
+            userService.getLeaderboard(
+                usernameQuery = username,
+                minRating = minRating,
+                maxRating = maxRating,
+                sortByRaw = sortBy,
+                sortDirRaw = sortDir,
+                limit = limit,
+                offset = offset
+            )
+        )
     }
 
     @PostMapping("/internal/progress/match-result")

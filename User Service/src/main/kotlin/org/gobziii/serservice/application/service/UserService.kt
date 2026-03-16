@@ -25,10 +25,14 @@ import org.gobziii.serservice.presentation.dto.FriendProfileResponse
 import org.gobziii.serservice.presentation.dto.FriendRequestResponse
 import org.gobziii.serservice.presentation.dto.InternalMatchProgressSyncRequest
 import org.gobziii.serservice.presentation.dto.InternalFriendMatchContextResponse
+import org.gobziii.serservice.presentation.dto.LeaderboardEntryResponse
+import org.gobziii.serservice.presentation.dto.LeaderboardResponse
+import org.gobziii.serservice.presentation.dto.LeaderboardSortBy
 import org.gobziii.serservice.presentation.dto.PlayerCardResponse
 import org.gobziii.serservice.presentation.dto.PlayerDeckResponse
 import org.gobziii.serservice.presentation.dto.PlayerProfileResponse
 import org.gobziii.serservice.presentation.dto.PlayerProgressDetailedResponse
+import org.gobziii.serservice.presentation.dto.SortDirection
 import org.gobziii.serservice.presentation.dto.UserCardCatalogResponse
 import org.gobziii.serservice.presentation.dto.DeckResponse
 import org.gobziii.serservice.presentation.dto.ProfileResponse
@@ -57,10 +61,25 @@ class UserService(
     private val matchClient: MatchClient,
     private val auditService: AuditService
 ) {
+    private data class LeaderboardCandidate(
+        val userId: String,
+        val username: String,
+        val avatarUrl: String?,
+        val rating: Int,
+        val wins: Int,
+        val losses: Int,
+        val winRate: Float,
+        val matchesPlayed: Int,
+        val level: Int,
+        val coins: Int,
+        val updatedAt: Instant
+    )
+
     companion object {
         private const val WIN_EXPERIENCE = 50
         private const val DRAW_EXPERIENCE = 20
         private const val LOSS_EXPERIENCE = 10
+        private const val LEADERBOARD_MAX_LIMIT = 100
     }
 
     fun getProfile(userId: String): ProfileResponse {
@@ -158,6 +177,105 @@ class UserService(
             level = progress.level,
             experience = progress.experience,
             updatedAt = progress.updatedAt
+        )
+    }
+
+    fun getLeaderboard(
+        usernameQuery: String?,
+        minRating: Int?,
+        maxRating: Int?,
+        sortByRaw: String,
+        sortDirRaw: String,
+        limit: Int,
+        offset: Int
+    ): LeaderboardResponse {
+        if (limit !in 1..LEADERBOARD_MAX_LIMIT) {
+            throw ValidationException("limit must be in range 1..$LEADERBOARD_MAX_LIMIT")
+        }
+        if (offset < 0) {
+            throw ValidationException("offset must be >= 0")
+        }
+        if (minRating != null && minRating < 0) {
+            throw ValidationException("minRating must be >= 0")
+        }
+        if (maxRating != null && maxRating < 0) {
+            throw ValidationException("maxRating must be >= 0")
+        }
+        if (minRating != null && maxRating != null && minRating > maxRating) {
+            throw ValidationException("minRating must be <= maxRating")
+        }
+
+        val sortBy = parseSortBy(sortByRaw)
+        val sortDir = parseSortDir(sortDirRaw)
+        val normalizedQuery = usernameQuery?.trim()?.takeIf { it.isNotBlank() }
+
+        val allProgress = progressRepository.findAll()
+        if (allProgress.isEmpty()) {
+            return LeaderboardResponse(
+                total = 0,
+                limit = limit,
+                offset = offset,
+                sortBy = sortBy,
+                sortDir = sortDir,
+                items = emptyList()
+            )
+        }
+
+        val usersById = userRepository.findByIdIn(allProgress.map { it.userId }.distinct()).associateBy { it.id }
+
+        val filtered = allProgress.asSequence()
+            .mapNotNull { progress ->
+                val user = usersById[progress.userId] ?: return@mapNotNull null
+                LeaderboardCandidate(
+                    userId = user.id,
+                    username = user.displayName,
+                    avatarUrl = user.avatarUrl,
+                    rating = progress.rating,
+                    wins = progress.wins,
+                    losses = progress.losses,
+                    winRate = calculateWinRate(progress.wins, progress.losses),
+                    matchesPlayed = progress.matchesPlayed,
+                    level = progress.level,
+                    coins = progress.coins,
+                    updatedAt = progress.updatedAt
+                )
+            }
+            .filter { candidate ->
+                (normalizedQuery == null || candidate.username.contains(normalizedQuery, ignoreCase = true)) &&
+                    (minRating == null || candidate.rating >= minRating) &&
+                    (maxRating == null || candidate.rating <= maxRating)
+            }
+            .toMutableList()
+
+        sortLeaderboard(filtered, sortBy, sortDir)
+
+        val total = filtered.size
+        val paged = filtered.drop(offset).take(limit)
+        val items = paged.mapIndexed { index, candidate ->
+            LeaderboardEntryResponse(
+                position = offset + index + 1,
+                userId = candidate.userId,
+                username = candidate.username,
+                avatarUrl = candidate.avatarUrl,
+                rankTitle = rankTitle(candidate.rating),
+                rating = candidate.rating,
+                wins = candidate.wins,
+                losses = candidate.losses,
+                winRate = candidate.winRate,
+                matchesPlayed = candidate.matchesPlayed,
+                level = candidate.level,
+                coins = candidate.coins,
+                updatedAt = candidate.updatedAt
+            )
+        }
+
+        return LeaderboardResponse(
+            total = total,
+            limit = limit,
+            offset = offset,
+            sortBy = sortBy,
+            sortDir = sortDir,
+            items = items
         )
     }
 
@@ -649,6 +767,51 @@ class UserService(
             rating >= 1300 -> "Gold"
             rating >= 1100 -> "Silver"
             else -> "Bronze"
+        }
+    }
+
+    private fun parseSortBy(sortByRaw: String): LeaderboardSortBy {
+        val normalized = sortByRaw.trim().uppercase()
+        return try {
+            LeaderboardSortBy.valueOf(normalized)
+        } catch (_: IllegalArgumentException) {
+            throw ValidationException(
+                "Unsupported sortBy '$sortByRaw'. Allowed: ${LeaderboardSortBy.entries.joinToString(", ")}" 
+            )
+        }
+    }
+
+    private fun parseSortDir(sortDirRaw: String): SortDirection {
+        val normalized = sortDirRaw.trim().uppercase()
+        return try {
+            SortDirection.valueOf(normalized)
+        } catch (_: IllegalArgumentException) {
+            throw ValidationException("Unsupported sortDir '$sortDirRaw'. Allowed: ASC, DESC")
+        }
+    }
+
+    private fun sortLeaderboard(
+        candidates: MutableList<LeaderboardCandidate>,
+        sortBy: LeaderboardSortBy,
+        sortDir: SortDirection
+    ) {
+        val comparator = when (sortBy) {
+            LeaderboardSortBy.RATING -> compareBy<LeaderboardCandidate> { it.rating }
+            LeaderboardSortBy.WINS -> compareBy<LeaderboardCandidate> { it.wins }
+            LeaderboardSortBy.LOSSES -> compareBy<LeaderboardCandidate> { it.losses }
+            LeaderboardSortBy.WIN_RATE -> compareBy<LeaderboardCandidate> { it.winRate }
+            LeaderboardSortBy.MATCHES_PLAYED -> compareBy<LeaderboardCandidate> { it.matchesPlayed }
+            LeaderboardSortBy.LEVEL -> compareBy<LeaderboardCandidate> { it.level }
+            LeaderboardSortBy.COINS -> compareBy<LeaderboardCandidate> { it.coins }
+            LeaderboardSortBy.UPDATED_AT -> compareBy<LeaderboardCandidate> { it.updatedAt }
+        }
+            .thenBy { it.username.lowercase() }
+            .thenBy { it.userId }
+
+        if (sortDir == SortDirection.DESC) {
+            candidates.sortWith(comparator.reversed())
+        } else {
+            candidates.sortWith(comparator)
         }
     }
 
