@@ -62,6 +62,7 @@ class MatchRepositoryAdapter(
     }
 
     private fun MatchEntity.applyDomainState(match: Match): MatchEntity {
+        botDifficulty = match.botDifficulty
         status = match.status
         currentTurn = match.currentTurn
         result = match.result

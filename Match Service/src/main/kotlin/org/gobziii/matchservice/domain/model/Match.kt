@@ -9,6 +9,7 @@ data class Match(
     val player2Id: String? = null,
     val player1Deck: List<String>,
     val player2Deck: List<String>? = null,
+    val botDifficulty: BotDifficulty? = null,
     val gameMode: MatchGameMode = MatchGameMode.MATCHMAKING,
     val modifiers: List<String> = emptyList(),
     val boardElements: Map<Int, String> = emptyMap(),
@@ -35,3 +36,12 @@ enum class MatchResult {
     PLAYER2_WIN,
     DRAW
 }
+
+enum class BotDifficulty {
+    EASY,
+    MEDIUM,
+    HARD;
+
+    fun apiValue(): String = name.lowercase()
+}
+

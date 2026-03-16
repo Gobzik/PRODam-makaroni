@@ -5,6 +5,7 @@ import org.gobziii.matchservice.application.port.output.MatchmakingQueue
 import org.gobziii.matchservice.application.port.output.MessagePublisher
 import org.gobziii.matchservice.domain.exception.InvalidMoveException
 import org.gobziii.matchservice.domain.exception.MatchmakingException
+import org.gobziii.matchservice.domain.model.BotDifficulty
 import org.gobziii.matchservice.domain.model.Match
 import org.gobziii.matchservice.domain.model.MatchResult
 import org.gobziii.matchservice.domain.model.MatchStatus
@@ -375,6 +376,32 @@ class MatchServiceLogicTest {
     }
 
     @Test
+    fun `bot difficulty is selected from mmr thresholds`() {
+        assertEquals(BotDifficulty.EASY, BotMatchService.resolveDifficultyForMmr(850))
+        assertEquals(BotDifficulty.MEDIUM, BotMatchService.resolveDifficultyForMmr(1000))
+        assertEquals(BotDifficulty.HARD, BotMatchService.resolveDifficultyForMmr(1500))
+    }
+
+    @Test
+    fun `findMatch stores selected bot difficulty in created bot match`() {
+        val repo = FakeMatchRepository()
+        val botMatchService = FakeBotMatchService(repo)
+        val service = MatchService(repo, FakeMatchmakingQueue(), NoopPublisher(), botMatchService, cardStatsProvider)
+
+        val matchId = service.findMatch(
+            MatchmakingRequest(
+                playerId = "p1",
+                deckId = "d1",
+                deckCards = listOf("a", "b", "c", "d", "e"),
+                mmr = 1600,
+                gameMode = org.gobziii.matchservice.domain.model.MatchGameMode.BOT
+            )
+        )
+
+        assertEquals(BotDifficulty.HARD, repo.findById(matchId)!!.botDifficulty)
+    }
+
+    @Test
     fun `findMatch rejects unknown requested modifiers`() {
         val service = MatchService(
             FakeMatchRepository(),
@@ -732,6 +759,7 @@ private class FakeBotMatchService(
                 player2Id = BOT_PLAYER_ID,
                 player1Deck = request.deckCards,
                 player2Deck = listOf("f", "g", "h", "i", "j"),
+                botDifficulty = resolveDifficultyForMmr(request.mmr),
                 modifiers = modifiers,
                 boardElements = boardElements,
                 status = MatchStatus.STARTED,

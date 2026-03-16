@@ -1,6 +1,7 @@
 package org.gobziii.matchservice.infrastructure.persistence.entity
 
 import jakarta.persistence.*
+import org.gobziii.matchservice.domain.model.BotDifficulty
 import org.gobziii.matchservice.domain.model.MatchGameMode
 import org.gobziii.matchservice.domain.model.MatchStatus
 import org.gobziii.matchservice.domain.model.MatchResult
@@ -27,6 +28,10 @@ class MatchEntity(
     @ElementCollection
     @CollectionTable(name = "match_player2_deck", joinColumns = [JoinColumn(name = "match_id")])
     val player2Deck: List<String>,
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "bot_difficulty")
+    var botDifficulty: BotDifficulty? = null,
 
     @Enumerated(EnumType.STRING)
     @Column(name = "game_mode", nullable = false)

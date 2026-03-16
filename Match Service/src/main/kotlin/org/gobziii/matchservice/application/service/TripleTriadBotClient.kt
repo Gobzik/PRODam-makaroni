@@ -1,6 +1,7 @@
 package org.gobziii.matchservice.application.service
 
 import org.gobziii.matchservice.domain.model.Match
+import org.gobziii.matchservice.domain.model.BotDifficulty
 import org.gobziii.matchservice.presentation.dto.MoveCardDTO
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
@@ -15,9 +16,16 @@ class TripleTriadBotClient(
     private val client = RestClient.builder().baseUrl(baseUrl).build()
 
     @Suppress("UNCHECKED_CAST")
-    fun requestBotDeck(playerDeck: List<String>): List<String> {
+    fun requestBotDeck(
+        playerDeck: List<String>,
+        difficulty: BotDifficulty,
+        ruleMode: String = "basic"
+    ): List<String> {
         return try {
-            val payload = mapOf("rule_mode" to "basic")
+            val payload = mapOf(
+                "rule_mode" to ruleMode,
+                "difficulty" to difficulty.apiValue()
+            )
             val response = client.post()
                 .uri("/pve/new-game")
                 .body(payload)
@@ -33,7 +41,7 @@ class TripleTriadBotClient(
 
             if (parsedDeck.size == 5) parsedDeck else fallbackDeck(playerDeck)
         } catch (ex: Exception) {
-            log.warn("Failed to initialize PvE game with bot API: {}", ex.message)
+            log.warn("Failed to initialize PvE game with bot API (difficulty={}, ruleMode={}): {}", difficulty, ruleMode, ex.message)
             fallbackDeck(playerDeck)
         }
     }
@@ -49,7 +57,10 @@ class TripleTriadBotClient(
             }
 
             val state = buildBotState(match, cardsById)
-            val payload = mapOf("state" to state)
+            val payload = buildMap<String, Any> {
+                put("state", state)
+                match.botDifficulty?.let { put("difficulty", it.apiValue()) }
+            }
             val response = client.post()
                 .uri("/pve/bot-move")
                 .body(payload)
@@ -102,8 +113,27 @@ class TripleTriadBotClient(
             "player_id" to match.player1Id,
             "opponent_id" to "bot",
             "is_opponent_bot" to true,
-            "rule_mode" to "basic"
-        )
+            "rule_mode" to resolveRuleMode(match),
+            "elemental_cells" to buildElementalCells(match),
+        ) + listOfNotNull(
+            match.botDifficulty?.let { "bot_difficulty" to it.apiValue() }
+        ).toMap()
+    }
+
+    private fun resolveRuleMode(match: Match): String = when {
+        "ELEMENTAL" in match.modifiers -> "elemental"
+        "COMBO" in match.modifiers -> "combo"
+        else -> "basic"
+    }
+
+    private fun buildElementalCells(match: Match): List<Map<String, Any>> {
+        return match.boardElements.map { (position, element) ->
+            mapOf(
+                "row" to position / 3,
+                "col" to position % 3,
+                "element" to element.lowercase()
+            )
+        }
     }
 
     private fun toCardMap(card: MoveCardDTO): Map<String, Any> {
