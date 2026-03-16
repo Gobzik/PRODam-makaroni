@@ -31,6 +31,7 @@
 - `GET /api/v1/players/me/friends/{friendUserId}/profile`
 - `GET /api/v1/internal/audit` (требует `X-Internal-Token`)
 - `POST /api/v1/internal/social/friend-match-context` (требует `X-Internal-Token`)
+- `POST /api/v1/internal/economy/apply` (требует `X-Internal-Token`, idempotent операция монет/карт)
 - `GET /api/v1/health`
 
 ## Локальный запуск

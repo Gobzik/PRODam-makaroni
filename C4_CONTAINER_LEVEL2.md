@@ -38,17 +38,29 @@
 - **Интеграции:**
   - Отдает карточные данные `User Service` и `Match Service`.
 
+### `Shop Service`
+- **Назначение:** витрина магазина, покупка бустеров, симуляция экосистемных заданий и выдача наград.
+- **Технологии:** Kotlin + Spring Boot.
+- **Данные:** PostgreSQL (`shop_db`).
+- **Интеграции:**
+  - Читает карточные метаданные из `Catalog Service`.
+  - Применяет экономические операции (монеты + карты) в `User Service` по internal API.
+
 ## 4. Инфраструктурные контейнеры
 - **PostgreSQL (users-postgres)** - хранение данных `User Service`.
 - **PostgreSQL (postgres)** - хранение данных `Match Service`.
 - **PostgreSQL (catalog-postgres)** - хранение данных `Catalog Service`.
+- **PostgreSQL (shop-postgres)** - хранение данных `Shop Service`.
 - **Redis (users-redis / redis / catalog-redis)** - кэш и быстрые runtime-операции.
 - **Kafka + Zookeeper** - асинхронные события матчей.
 
 ## 5. Связи контейнеров
 - `Mobile Client` -> `User Service` (REST): профиль, колоды, друзья, прогресс.
+- `Mobile Client` -> `Shop Service` (REST): витрина бустеров, покупка, задания экосистемы.
 - `Mobile Client` -> `Match Service` (REST/WebSocket): поиск матча, ходы, состояние.
 - `User Service` -> `Catalog Service` (REST): обогащение карточных данных.
+- `Shop Service` -> `Catalog Service` (REST): валидация и обогащение карточек из дроп-пула.
+- `Shop Service` -> `User Service` (REST/internal): атомарное применение операций экономики игрока.
 - `Match Service` -> `User Service` (REST/internal): активная колода, рейтинг, friend-context.
 - `Match Service` -> `Catalog Service` (REST): статы карт для правил матча.
 - `Match Service` -> `Bot API` (REST): выбор бот-колоды и хода.
@@ -79,4 +91,4 @@
 - **Безопасность:** пользовательские API работают через JWT; internal API - через внутренний токен.
 
 ## 8. Готовый текст для подписи к диаграмме
-"Контейнерная диаграмма уровня C4-2 показывает разделение `prodam-makaroni` на три бизнес-сервиса (`User`, `Match`, `Catalog`), их собственные хранилища, асинхронный контур через Kafka и внешнюю интеграцию с Bot API для PvE. Клиент взаимодействует только с публичными API сервисов, а межсервисные вызовы выполняются по внутренним REST-контрактам."
+"Контейнерная диаграмма уровня C4-2 показывает разделение `prodam-makaroni` на четыре бизнес-сервиса (`User`, `Match`, `Catalog`, `Shop`), их собственные хранилища, асинхронный контур через Kafka и внешнюю интеграцию с Bot API для PvE. Клиент взаимодействует только с публичными API сервисов, а межсервисные вызовы выполняются по внутренним REST-контрактам."

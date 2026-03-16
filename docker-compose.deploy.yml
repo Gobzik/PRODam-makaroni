@@ -15,4 +15,8 @@ services:
     build:
       context: ./Catalog Service
       dockerfile: Dockerfile.deploy
+  shop-service:
+    build:
+      context: ./Shop Service
+      dockerfile: Dockerfile.deploy
 

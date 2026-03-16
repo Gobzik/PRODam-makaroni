@@ -1,6 +1,7 @@
 package org.gobziii.serservice.presentation.exception
 
 import org.gobziii.serservice.domain.exception.ForbiddenException
+import org.gobziii.serservice.domain.exception.ConflictException
 import org.gobziii.serservice.domain.exception.NotFoundException
 import org.gobziii.serservice.domain.exception.TooManyRequestsException
 import org.gobziii.serservice.domain.exception.UnauthorizedException
@@ -34,6 +35,9 @@ class GlobalExceptionHandler {
 
     @ExceptionHandler(ForbiddenException::class)
     fun handleForbidden(ex: ForbiddenException): ResponseEntity<ErrorResponse> = error(HttpStatus.FORBIDDEN, ex.message ?: "Forbidden")
+
+    @ExceptionHandler(ConflictException::class)
+    fun handleConflict(ex: ConflictException): ResponseEntity<ErrorResponse> = error(HttpStatus.CONFLICT, ex.message ?: "Conflict")
 
     @ExceptionHandler(NotFoundException::class)
     fun handleNotFound(ex: NotFoundException): ResponseEntity<ErrorResponse> = error(HttpStatus.NOT_FOUND, ex.message ?: "Not found")

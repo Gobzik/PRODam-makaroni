@@ -96,6 +96,40 @@ services:
     networks:
       - match-network
 
+  shop-service:
+    build:
+      context: ./Shop Service
+      dockerfile: Dockerfile
+    image: shop-service:latest
+    restart: unless-stopped
+    ports:
+      - "${SHOP_SERVICE_PORT:-8084}:8084"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://shop-postgres:5432/shop_db
+      SPRING_DATASOURCE_USERNAME: shop_user
+      SPRING_DATASOURCE_PASSWORD: shop_pass
+      SHOP_CATALOG_BASE_URL: http://catalog-service:8083
+      SHOP_USER_BASE_URL: http://user-service:8082
+      SHOP_USER_INTERNAL_TOKEN: local-internal-token
+      SHOP_ADMIN_INTERNAL_TOKEN: shop-admin-token
+      SHOP_AUTH_JWT_SECRET: replace-this-with-at-least-32-characters-secret
+      SPRING_FLYWAY_BASELINE_ON_MIGRATE: "true"
+    depends_on:
+      shop-postgres:
+        condition: service_healthy
+      user-service:
+        condition: service_started
+      catalog-service:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8084/actuator/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      start_period: 120s
+      retries: 5
+    networks:
+      - match-network
+
   postgres:
     image: postgres:15
     restart: unless-stopped
@@ -183,6 +217,25 @@ services:
     networks:
       - match-network
 
+  shop-postgres:
+    image: postgres:15
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: shop_db
+      POSTGRES_USER: shop_user
+      POSTGRES_PASSWORD: shop_pass
+    ports:
+      - "${SHOP_POSTGRES_PORT:-5436}:5432"
+    volumes:
+      - shop_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U shop_user -d shop_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - match-network
+
   zookeeper:
     image: confluentinc/cp-zookeeper:7.6.1
     restart: unless-stopped
@@ -216,6 +269,7 @@ volumes:
   users_redis_data:
   catalog_postgres_data:
   catalog_redis_data:
+  shop_postgres_data:
 
 networks:
   match-network:
