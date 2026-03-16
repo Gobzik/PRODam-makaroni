@@ -1,0 +1,53 @@
+variables:
+  GRADLE_USER_HOME: "$CI_PROJECT_DIR/.gradle"
+
+.shop_service_job:
+  image: gradle:8-jdk17
+  before_script:
+    - 'SERVICE_DIR="$CI_PROJECT_DIR/Shop Service"'
+    - 'echo "Service dir: [$SERVICE_DIR]"'
+    - 'cd "$SERVICE_DIR"'
+    - |
+      if [ ! -f "./settings.gradle" ] || [ ! -f "./build.gradle" ]; then
+        echo "ERROR: Shop Service is missing Gradle project files (settings.gradle/build.gradle)"
+        ls -la
+        exit 1
+      fi
+
+      if [ -f "./gradlew" ]; then
+        chmod +x ./gradlew
+        export GRADLE_CMD="./gradlew"
+      elif command -v gradle >/dev/null 2>&1; then
+        echo "WARN: gradlew not found, falling back to system gradle"
+        export GRADLE_CMD="gradle"
+      else
+        echo "ERROR: Neither ./gradlew nor system gradle is available"
+        exit 1
+      fi
+
+shop_build:
+  extends: .shop_service_job
+  stage: build
+  script:
+    - $GRADLE_CMD clean bootJar --no-daemon --stacktrace
+  artifacts:
+    paths:
+      - "Shop Service/build/libs/"
+    expire_in: 1 day
+
+shop_lint:
+  extends: .shop_service_job
+  stage: test
+  script:
+    - $GRADLE_CMD check --no-daemon
+
+shop_test:
+  extends: .shop_service_job
+  stage: test
+  script:
+    - $GRADLE_CMD test --no-daemon
+  artifacts:
+    when: always
+    reports:
+      junit: "Shop Service/build/test-results/test/TEST-*.xml"
+
