@@ -275,54 +275,40 @@ class UserController(
     }
 
 
-    @GetMapping("/players/{playerId}/friends")
-    @Operation(tags = ["Social"], summary = "Получить друзей", description = "Возвращает список друзей игрока")
+    @GetMapping("/players/me/friends")
+    @Operation(tags = ["Social"], summary = "Получить друзей", description = "Возвращает список друзей текущего игрока")
     fun getFriends(
-        @PathVariable playerId: String,
         @Parameter(hidden = true) @RequestAttribute("userId") userId: String
     ): ResponseEntity<List<FriendResponse>> {
-        requireSelfAccess(playerId, userId)
-        return ResponseEntity.ok(userService.getFriends(playerId))
+        return ResponseEntity.ok(userService.getFriends(userId))
     }
 
-    @PostMapping("/players/{playerId}/friends")
-    @Operation(tags = ["Social"], summary = "Добавить друга", description = "Добавляет друга по username")
+    @PostMapping("/players/me/friends")
+    @Operation(tags = ["Social"], summary = "Добавить друга", description = "Добавляет друга по username для текущего игрока")
     fun addFriend(
-        @PathVariable playerId: String,
         @Parameter(hidden = true) @RequestAttribute("userId") userId: String,
         @Valid @RequestBody request: AddFriendRequest
     ): ResponseEntity<FriendResponse> {
-        requireSelfAccess(playerId, userId)
-        return ResponseEntity.ok(userService.addFriend(playerId, request.username))
+        return ResponseEntity.ok(userService.addFriend(userId, request.username))
     }
 
-    @DeleteMapping("/players/{playerId}/friends/{friendId}")
-    @Operation(tags = ["Social"], summary = "Удалить друга", description = "Удаляет друга игрока по numeric friendId")
+    @DeleteMapping("/players/me/friends/{friendId}")
+    @Operation(tags = ["Social"], summary = "Удалить друга", description = "Удаляет друга текущего игрока по numeric friendId")
     fun deleteFriend(
-        @PathVariable playerId: String,
         @PathVariable friendId: Long,
         @Parameter(hidden = true) @RequestAttribute("userId") userId: String
     ): ResponseEntity<Void> {
-        requireSelfAccess(playerId, userId)
-        userService.removeFriend(playerId, friendId)
+        userService.removeFriend(userId, friendId)
         return ResponseEntity.noContent().build()
     }
 
-    @GetMapping("/players/{playerId}/friends/{friendId}/profile")
+    @GetMapping("/players/me/friends/{friendId}/profile")
     @Operation(tags = ["Social"], summary = "Профиль друга", description = "Возвращает профиль игрока только если он в друзьях")
     fun getFriendProfile(
-        @PathVariable playerId: String,
         @PathVariable friendId: String,
         @Parameter(hidden = true) @RequestAttribute("userId") userId: String
     ): ResponseEntity<FriendProfileResponse> {
-        requireSelfAccess(playerId, userId)
-        return ResponseEntity.ok(userService.getFriendProfile(playerId, friendId))
-    }
-
-    private fun requireSelfAccess(pathPlayerId: String, authUserId: String) {
-        if (pathPlayerId != authUserId) {
-            throw org.gobziii.serservice.domain.exception.ForbiddenException("Access denied for playerId=$pathPlayerId")
-        }
+        return ResponseEntity.ok(userService.getFriendProfile(userId, friendId))
     }
 }
 

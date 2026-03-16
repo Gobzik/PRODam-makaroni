@@ -55,6 +55,10 @@ class MatchService(
             throw MatchmakingException("Player already has an active match")
         }
 
+        if (request.gameMode == MatchGameMode.MATCHMAKING && request.startWithBot) {
+            return botMatchService.createBotMatch(request, matchModifiersService.randomModifiers())
+        }
+
         when (request.gameMode) {
             MatchGameMode.BOT -> {
                 return botMatchService.createBotMatch(request, matchModifiersService.randomModifiers())

@@ -50,9 +50,14 @@ class MatchController(
         @RequestHeader("Authorization") authorizationHeader: String,
         @RequestBody(required = false) request: MatchFindRequestDTO?
     ): ResponseEntity<MatchmakingResponseDTO> {
-        val gameMode = request?.gameMode ?: MatchGameMode.MATCHMAKING
+        val requestedGameMode = request?.gameMode ?: MatchGameMode.MATCHMAKING
+        val effectiveGameMode = if (requestedGameMode == MatchGameMode.MATCHMAKING && request?.startWithBot == true) {
+            MatchGameMode.BOT
+        } else {
+            requestedGameMode
+        }
 
-        val matchmakingRequest = when (gameMode) {
+        val matchmakingRequest = when (effectiveGameMode) {
             MatchGameMode.FRIEND -> {
                 val friendId = request?.friendId?.takeIf { it.isNotBlank() }
                     ?: throw MatchmakingException("friendId is required for FRIEND mode")
@@ -79,7 +84,8 @@ class MatchController(
                     deckId = resolvedContext.deckId,
                     deckCards = resolvedContext.deckCards,
                     mmr = resolvedContext.mmr,
-                    gameMode = gameMode,
+                    gameMode = effectiveGameMode,
+                    startWithBot = request?.startWithBot == true,
                     timestamp = Instant.now()
                 )
             }
@@ -93,7 +99,7 @@ class MatchController(
                     status = "QUEUED",
                     matchId = null,
                     message = "Added to matchmaking queue",
-                    gameMode = MatchGameMode.MATCHMAKING
+                    gameMode = effectiveGameMode
                 )
             )
         } else {
@@ -102,7 +108,7 @@ class MatchController(
                     status = "MATCH_FOUND",
                     matchId = result,
                     message = "Match found",
-                    gameMode = gameMode
+                    gameMode = effectiveGameMode
                 )
             )
         }

@@ -308,6 +308,29 @@ class MatchServiceLogicTest {
         assertEquals("p1", createdMatch.currentTurn)
     }
 
+    @Test
+    fun `findMatch starts bot game immediately when startWithBot is enabled`() {
+        val repo = FakeMatchRepository()
+        val queue = FakeMatchmakingQueue()
+        val botMatchService = FakeBotMatchService(repo)
+        val service = MatchService(repo, queue, NoopPublisher(), botMatchService, cardStatsProvider)
+
+        val matchId = service.findMatch(
+            MatchmakingRequest(
+                playerId = "p1",
+                deckId = "d1",
+                deckCards = listOf("a", "b", "c", "d", "e"),
+                mmr = 1000,
+                gameMode = org.gobziii.matchservice.domain.model.MatchGameMode.MATCHMAKING,
+                startWithBot = true
+            )
+        )
+
+        assertEquals("bot-p1", matchId)
+        assertEquals(listOf("p1"), botMatchService.createdForPlayers)
+        assertTrue(queue.removedPlayers.isEmpty())
+    }
+
     // ─── Capture direction tests ──────────────────────────────────────────────
 
     /**

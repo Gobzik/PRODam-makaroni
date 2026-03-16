@@ -25,10 +25,10 @@
 - `PUT /api/v1/decks/{deckId}`
 - `POST /api/v1/decks/{deckId}/activate`
 - `GET /api/v1/progress`
-- `GET /api/v1/players/{playerId}/friends`
-- `POST /api/v1/players/{playerId}/friends`
-- `DELETE /api/v1/players/{playerId}/friends/{friendId}`
-- `GET /api/v1/players/{playerId}/friends/{friendId}/profile`
+- `GET /api/v1/players/me/friends`
+- `POST /api/v1/players/me/friends`
+- `DELETE /api/v1/players/me/friends/{friendId}`
+- `GET /api/v1/players/me/friends/{friendId}/profile`
 - `GET /api/v1/internal/audit` (требует `X-Internal-Token`)
 - `POST /api/v1/internal/social/friend-match-context` (требует `X-Internal-Token`)
 - `GET /api/v1/health`
@@ -56,4 +56,3 @@
 ```
 
 Тесты используют `application-test.yaml` (H2, Flyway отключен).
-

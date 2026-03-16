@@ -4,7 +4,8 @@ import org.gobziii.matchservice.domain.model.MatchGameMode
 
 data class MatchFindRequestDTO(
     val gameMode: MatchGameMode = MatchGameMode.MATCHMAKING,
-    val friendId: String? = null
+    val friendId: String? = null,
+    val startWithBot: Boolean = false
 )
 
 data class MatchmakingResponseDTO(
