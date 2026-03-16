@@ -5,8 +5,10 @@ import org.gobziii.shopservice.domain.exception.ValidationException
 import org.gobziii.shopservice.infrastructure.persistence.entity.BoosterDropEntryEntity
 import org.gobziii.shopservice.infrastructure.persistence.entity.BoosterProductEntity
 import org.gobziii.shopservice.infrastructure.persistence.entity.EcosystemTaskEntity
+import org.gobziii.shopservice.domain.model.BoosterPoolType
 import org.gobziii.shopservice.infrastructure.persistence.repository.BoosterDropEntryJpaRepository
 import org.gobziii.shopservice.infrastructure.persistence.repository.BoosterProductJpaRepository
+import org.gobziii.shopservice.infrastructure.persistence.repository.BoosterPurchaseJpaRepository
 import org.gobziii.shopservice.infrastructure.persistence.repository.EcosystemTaskJpaRepository
 import org.gobziii.shopservice.infrastructure.service.CatalogClient
 import org.gobziii.shopservice.presentation.dto.AdminBoosterResponse
@@ -24,6 +26,7 @@ import java.util.UUID
 class AdminShopService(
     private val boosterRepository: BoosterProductJpaRepository,
     private val boosterDropEntryRepository: BoosterDropEntryJpaRepository,
+    private val boosterPurchaseRepository: BoosterPurchaseJpaRepository,
     private val taskRepository: EcosystemTaskJpaRepository,
     private val catalogClient: CatalogClient
 ) {
@@ -74,6 +77,36 @@ class AdminShopService(
             }
         }
         val saved = boosterRepository.save(booster)
+
+        // На upsert полностью синхронизируем пул из cardIds бустера.
+        boosterDropEntryRepository.deleteAllByBoosterId(saved.id)
+        val normalizedCardIds = request.cardIds.map { it.trim() }
+        val entries = buildList {
+            normalizedCardIds.forEach { cardId ->
+                add(
+                    BoosterDropEntryEntity(
+                        boosterId = saved.id,
+                        cardId = cardId,
+                        poolType = BoosterPoolType.STANDARD,
+                        weight = 1,
+                        enabled = true
+                    )
+                )
+                if (request.guaranteedCards > 0) {
+                    add(
+                        BoosterDropEntryEntity(
+                            boosterId = saved.id,
+                            cardId = cardId,
+                            poolType = BoosterPoolType.GUARANTEED,
+                            weight = 1,
+                            enabled = true
+                        )
+                    )
+                }
+            }
+        }
+        boosterDropEntryRepository.saveAll(entries)
+
         return AdminBoosterResponse(
             id = saved.id,
             name = saved.name,
@@ -85,6 +118,14 @@ class AdminShopService(
             displayOrder = saved.displayOrder,
             dropEntries = boosterDropEntryRepository.findAllByBoosterIdOrderByPoolTypeAscCardIdAsc(saved.id).size
         )
+    }
+
+    fun deleteBooster(boosterId: String) {
+        val booster = boosterRepository.findById(boosterId).orElseThrow { NotFoundException("Booster '$boosterId' not found") }
+        if (boosterPurchaseRepository.findAllByBoosterId(boosterId).isNotEmpty()) {
+            throw ValidationException("Booster '$boosterId' has purchases and cannot be deleted")
+        }
+        boosterRepository.delete(booster)
     }
 
     fun replaceDropPool(boosterId: String, request: ReplaceDropPoolRequest): List<DropPoolEntryResponse> {
@@ -152,6 +193,23 @@ class AdminShopService(
     private fun validateBoosterRequest(request: UpsertBoosterRequest) {
         if (request.guaranteedCards > request.cardsPerPack) {
             throw ValidationException("guaranteedCards cannot exceed cardsPerPack")
+        }
+
+        val normalizedCardIds = request.cardIds.map { it.trim() }
+        if (normalizedCardIds.any { it.isBlank() }) {
+            throw ValidationException("cardIds must not contain blank values")
+        }
+        if (normalizedCardIds.distinct().size != normalizedCardIds.size) {
+            throw ValidationException("Booster cardIds must not contain duplicates")
+        }
+        if (request.cardsPerPack > normalizedCardIds.size) {
+            throw ValidationException("cardsPerPack cannot exceed number of cards configured in booster")
+        }
+
+        val existingIds = catalogClient.fetchCardsByIds(normalizedCardIds).map { it.id }.toSet()
+        val missing = normalizedCardIds.filter { it !in existingIds }
+        if (missing.isNotEmpty()) {
+            throw ValidationException("Cards not found in catalog: ${missing.joinToString(",")}")
         }
     }
 

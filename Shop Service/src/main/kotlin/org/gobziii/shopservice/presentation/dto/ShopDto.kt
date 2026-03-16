@@ -120,6 +120,9 @@ data class UpsertBoosterRequest(
     @field:Schema(description = "Количество карт в бустере", example = "5")
     @field:Min(1)
     val cardsPerPack: Int,
+    @field:Schema(description = "Список карт, которые входят в бустер", example = "[\"CARD_001\",\"CARD_002\",\"CARD_003\"]")
+    @field:Size(min = 1, max = 200)
+    val cardIds: List<@NotBlank @Size(max = 64) String>,
     @field:Schema(description = "Количество гарантированных карт из guaranteed пула", example = "1")
     @field:Min(0)
     val guaranteedCards: Int = 0,
@@ -237,6 +240,8 @@ data class CreateBoosterRequestDoc(
     val priceCoins: Int,
     @field:Schema(example = "5")
     val cardsPerPack: Int,
+    @field:Schema(example = "[\"CARD_001\",\"CARD_002\",\"CARD_003\",\"CARD_004\",\"CARD_005\"]")
+    val cardIds: List<String>,
     @field:Schema(example = "1")
     val guaranteedCards: Int = 0,
     @field:Schema(example = "true")
@@ -260,6 +265,8 @@ data class UpdateBoosterRequestDoc(
     val priceCoins: Int,
     @field:Schema(example = "5")
     val cardsPerPack: Int,
+    @field:Schema(example = "[\"CARD_001\",\"CARD_002\",\"CARD_003\",\"CARD_004\",\"CARD_005\"]")
+    val cardIds: List<String>,
     @field:Schema(example = "1")
     val guaranteedCards: Int = 0,
     @field:Schema(example = "true")

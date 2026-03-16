@@ -24,6 +24,7 @@ import org.gobziii.shopservice.presentation.dto.UpdateBoosterRequestDoc
 import org.gobziii.shopservice.presentation.dto.UpdateEcosystemTaskRequestDoc
 import org.springframework.http.ResponseEntity
 import org.springframework.validation.annotation.Validated
+import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
@@ -68,6 +69,16 @@ class AdminShopController(
         @Parameter(hidden = true) @RequestAttribute("userId") _userId: String,
         @Valid @RequestBody request: UpsertBoosterRequest
     ): ResponseEntity<AdminBoosterResponse> = ResponseEntity.ok(adminShopService.upsertBooster(request))
+
+    @DeleteMapping("/shop/boosters/{boosterId}")
+    @Operation(tags = ["Admin Shop"], summary = "Удалить бустер")
+    fun deleteBooster(
+        @Parameter(hidden = true) @RequestAttribute("userId") _userId: String,
+        @Parameter(description = "ID бустера") @PathVariable boosterId: String
+    ): ResponseEntity<Void> {
+        adminShopService.deleteBooster(boosterId)
+        return ResponseEntity.noContent().build()
+    }
 
     @PutMapping("/shop/boosters/{boosterId}/drop-pool")
     @Operation(tags = ["Admin Shop"], summary = "Полная замена дроп-пула бустера")
