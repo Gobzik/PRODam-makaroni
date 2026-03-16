@@ -184,6 +184,10 @@ class UserService(
         usernameQuery: String?,
         minRating: Int?,
         maxRating: Int?,
+        minWins: Int? = null,
+        maxWins: Int? = null,
+        minLevel: Int? = null,
+        maxLevel: Int? = null,
         sortByRaw: String,
         sortDirRaw: String,
         limit: Int,
@@ -204,6 +208,8 @@ class UserService(
         if (minRating != null && maxRating != null && minRating > maxRating) {
             throw ValidationException("minRating must be <= maxRating")
         }
+        validateNonNegativeRange("wins", minWins, maxWins)
+        validateNonNegativeRange("level", minLevel, maxLevel)
 
         val sortBy = parseSortBy(sortByRaw)
         val sortDir = parseSortDir(sortDirRaw)
@@ -243,7 +249,11 @@ class UserService(
             .filter { candidate ->
                 (normalizedQuery == null || candidate.username.contains(normalizedQuery, ignoreCase = true)) &&
                     (minRating == null || candidate.rating >= minRating) &&
-                    (maxRating == null || candidate.rating <= maxRating)
+                    (maxRating == null || candidate.rating <= maxRating) &&
+                    (minWins == null || candidate.wins >= minWins) &&
+                    (maxWins == null || candidate.wins <= maxWins) &&
+                    (minLevel == null || candidate.level >= minLevel) &&
+                    (maxLevel == null || candidate.level <= maxLevel)
             }
             .toMutableList()
 
@@ -812,6 +822,18 @@ class UserService(
             candidates.sortWith(comparator.reversed())
         } else {
             candidates.sortWith(comparator)
+        }
+    }
+
+    private fun validateNonNegativeRange(name: String, min: Int?, max: Int?) {
+        if (min != null && min < 0) {
+            throw ValidationException("min${name.replaceFirstChar { it.uppercase() }} must be >= 0")
+        }
+        if (max != null && max < 0) {
+            throw ValidationException("max${name.replaceFirstChar { it.uppercase() }} must be >= 0")
+        }
+        if (min != null && max != null && min > max) {
+            throw ValidationException("min${name.replaceFirstChar { it.uppercase() }} must be <= max${name.replaceFirstChar { it.uppercase() }}")
         }
     }
 

@@ -129,6 +129,10 @@ class UserController(
         @RequestParam(required = false) username: String?,
         @RequestParam(required = false) minRating: Int?,
         @RequestParam(required = false) maxRating: Int?,
+        @RequestParam(required = false) minWins: Int?,
+        @RequestParam(required = false) maxWins: Int?,
+        @RequestParam(required = false) minLevel: Int?,
+        @RequestParam(required = false) maxLevel: Int?,
         @RequestParam(defaultValue = "rating") sortBy: String,
         @RequestParam(defaultValue = "desc") sortDir: String,
         @RequestParam(defaultValue = "50") limit: Int,
@@ -136,13 +140,17 @@ class UserController(
     ): ResponseEntity<LeaderboardResponse> {
         return ResponseEntity.ok(
             userService.getLeaderboard(
-                usernameQuery = username,
-                minRating = minRating,
-                maxRating = maxRating,
-                sortByRaw = sortBy,
-                sortDirRaw = sortDir,
-                limit = limit,
-                offset = offset
+                username,
+                minRating,
+                maxRating,
+                minWins,
+                maxWins,
+                minLevel,
+                maxLevel,
+                sortBy,
+                sortDir,
+                limit,
+                offset
             )
         )
     }

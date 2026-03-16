@@ -425,6 +425,49 @@ class MatchServiceLogicTest {
     }
 
     @Test
+    fun `findMatch uses requested bot difficulty in BOT mode`() {
+        val repo = FakeMatchRepository()
+        val botMatchService = FakeBotMatchService(repo)
+        val service = MatchService(repo, FakeMatchmakingQueue(), NoopPublisher(), botMatchService, cardStatsProvider)
+
+        val matchId = service.findMatch(
+            MatchmakingRequest(
+                playerId = "p1",
+                deckId = "d1",
+                deckCards = listOf("a", "b", "c", "d", "e"),
+                mmr = 1600,
+                gameMode = org.gobziii.matchservice.domain.model.MatchGameMode.BOT,
+                requestedBotDifficulty = BotDifficulty.EASY
+            )
+        )
+
+        assertEquals(BotDifficulty.EASY, repo.findById(matchId)!!.botDifficulty)
+    }
+
+    @Test
+    fun `queued player fallback to bot uses mmr difficulty even if request has explicit bot difficulty`() {
+        val repo = FakeMatchRepository()
+        val queue = FakeMatchmakingQueue()
+        val botMatchService = FakeBotMatchService(repo)
+        val service = MatchService(repo, queue, NoopPublisher(), botMatchService, cardStatsProvider)
+
+        queue.queuedBefore = listOf(
+            MatchmakingRequest(
+                playerId = "p1",
+                deckId = "d1",
+                deckCards = listOf("a", "b", "c", "d", "e"),
+                mmr = 850,
+                requestedBotDifficulty = BotDifficulty.HARD,
+                timestamp = Instant.now().minusSeconds(31)
+            )
+        )
+
+        service.processLongWaitingPlayersForBot()
+
+        assertEquals(BotDifficulty.EASY, repo.findById("bot-p1")!!.botDifficulty)
+    }
+
+    @Test
     fun `findMatch rejects unknown requested modifiers`() {
         val service = MatchService(
             FakeMatchRepository(),
@@ -775,6 +818,7 @@ private class FakeBotMatchService(
     ): String {
         createdForPlayers.add(request.playerId)
         val matchId = "bot-${request.playerId}"
+        val difficulty = request.requestedBotDifficulty ?: resolveDifficultyForMmr(request.mmr)
         repository?.save(
             Match(
                 id = matchId,
@@ -782,7 +826,7 @@ private class FakeBotMatchService(
                 player2Id = BOT_PLAYER_ID,
                 player1Deck = request.deckCards,
                 player2Deck = listOf("f", "g", "h", "i", "j"),
-                botDifficulty = resolveDifficultyForMmr(request.mmr),
+                botDifficulty = difficulty,
                 modifiers = modifiers,
                 boardElements = boardElements,
                 status = MatchStatus.STARTED,

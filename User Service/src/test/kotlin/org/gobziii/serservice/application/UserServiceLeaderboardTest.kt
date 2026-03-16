@@ -116,6 +116,68 @@ class UserServiceLeaderboardTest {
         }
     }
 
+    @Test
+    fun `getLeaderboard applies wins and level filters`() {
+        val userRepository = mock<UserJpaRepository>()
+        val progressRepository = mock<PlayerProgressJpaRepository>()
+        val service = createService(userRepository, progressRepository)
+
+        whenever(progressRepository.findAll()).thenReturn(
+            listOf(
+                progress("u1", rating = 1250, wins = 10, losses = 5, level = 4),
+                progress("u2", rating = 1320, wins = 3, losses = 1, level = 2),
+                progress("u3", rating = 1180, wins = 8, losses = 7, level = 5)
+            )
+        )
+        whenever(userRepository.findByIdIn(any<List<String>>())).thenReturn(
+            listOf(
+                user("u1", "Alpha"),
+                user("u2", "Beta"),
+                user("u3", "Gamma")
+            )
+        )
+
+        val response = service.getLeaderboard(
+            usernameQuery = null,
+            minRating = null,
+            maxRating = null,
+            minWins = 8,
+            maxWins = 10,
+            minLevel = 4,
+            maxLevel = 5,
+            sortByRaw = "rating",
+            sortDirRaw = "desc",
+            limit = 10,
+            offset = 0
+        )
+
+        assertEquals(2, response.total)
+        assertEquals(listOf("Alpha", "Gamma"), response.items.map { it.username })
+    }
+
+    @Test
+    fun `getLeaderboard rejects invalid wins range`() {
+        val userRepository = mock<UserJpaRepository>()
+        val progressRepository = mock<PlayerProgressJpaRepository>()
+        val service = createService(userRepository, progressRepository)
+
+        whenever(progressRepository.findAll()).thenReturn(emptyList())
+
+        assertThrows<ValidationException> {
+            service.getLeaderboard(
+                usernameQuery = null,
+                minRating = null,
+                maxRating = null,
+                minWins = 10,
+                maxWins = 2,
+                sortByRaw = "rating",
+                sortDirRaw = "desc",
+                limit = 10,
+                offset = 0
+            )
+        }
+    }
+
     private fun createService(
         userRepository: UserJpaRepository,
         progressRepository: PlayerProgressJpaRepository
@@ -149,14 +211,14 @@ class UserServiceLeaderboardTest {
         )
     }
 
-    private fun progress(userId: String, rating: Int, wins: Int, losses: Int): PlayerProgressEntity {
+    private fun progress(userId: String, rating: Int, wins: Int, losses: Int, level: Int = 1): PlayerProgressEntity {
         return PlayerProgressEntity(
             userId = userId,
             rating = rating,
             wins = wins,
             losses = losses,
             matchesPlayed = wins + losses,
-            level = 1,
+            level = level,
             experience = 0,
             coins = 0,
             updatedAt = Instant.parse("2026-03-17T00:00:00Z")

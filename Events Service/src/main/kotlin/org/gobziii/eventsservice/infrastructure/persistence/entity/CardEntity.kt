@@ -1,0 +1,67 @@
+package org.gobziii.eventsservice.infrastructure.persistence.entity
+
+import jakarta.persistence.Column
+import jakarta.persistence.Entity
+import jakarta.persistence.EnumType
+import jakarta.persistence.Enumerated
+import jakarta.persistence.Id
+import jakarta.persistence.PrePersist
+import jakarta.persistence.PreUpdate
+import jakarta.persistence.Table
+import org.gobziii.catalogservice.domain.model.CardRarity
+import java.time.Instant
+
+@Entity
+@Table(name = "cards")
+class CardEntity(
+    @Id
+    val id: String,
+    @Column(nullable = false)
+    var name: String,
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    var rarity: CardRarity,
+    @Column(name = "top_power", nullable = false)
+    var topPower: Int,
+    @Column(name = "right_power", nullable = false)
+    var rightPower: Int,
+    @Column(name = "bottom_power", nullable = false)
+    var bottomPower: Int,
+    @Column(name = "left_power", nullable = false)
+    var leftPower: Int,
+    @Column(name = "artwork_url")
+    var artworkUrl: String? = null,
+    @Column(name = "artwork_object_key", length = 512)
+    var artworkObjectKey: String? = null,
+    @Column(name = "element", length = 32)
+    var element: String? = null,
+    // internal audit fields — not exposed in API
+    @Column(nullable = false)
+    var version: Long = 1,
+    @Column(name = "created_at", nullable = false)
+    var createdAt: Instant = Instant.now(),
+    @Column(name = "updated_at", nullable = false)
+    var updatedAt: Instant = Instant.now()
+) {
+    protected constructor() : this(
+        id = "",
+        name = "",
+        rarity = CardRarity.COMMON,
+        topPower = 1,
+        rightPower = 1,
+        bottomPower = 1,
+        leftPower = 1
+    )
+
+    @PrePersist
+    fun onCreate() {
+        val now = Instant.now()
+        createdAt = now
+        updatedAt = now
+    }
+
+    @PreUpdate
+    fun onUpdate() {
+        updatedAt = Instant.now()
+    }
+}

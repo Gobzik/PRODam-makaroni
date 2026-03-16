@@ -387,7 +387,8 @@ class MatchService(
 
             val modifiers = resolveModifiers(request.requestedModifiers)
             val boardElements = matchModifiersService.generateBoardElements(modifiers)
-            val matchId = botMatchService.createBotMatch(request, modifiers, boardElements)
+            val fallbackRequest = request.copy(requestedBotDifficulty = null)
+            val matchId = botMatchService.createBotMatch(fallbackRequest, modifiers, boardElements)
             processBotTurnsIfNeeded(matchId)
             logger.info("Player {} waited too long, created bot match {}", request.playerId, matchId)
         }

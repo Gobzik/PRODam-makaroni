@@ -34,7 +34,7 @@ open class BotMatchService(
         modifiers: List<String> = emptyList(),
         boardElements: Map<Int, String> = emptyMap()
     ): String {
-        val difficulty = resolveDifficultyForMmr(request.mmr)
+        val difficulty = request.requestedBotDifficulty ?: resolveDifficultyForMmr(request.mmr)
         val botDeck = tripleTriadBotClient.requestBotDeck(
             playerDeck = request.deckCards,
             difficulty = difficulty,

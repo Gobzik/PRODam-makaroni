@@ -1,0 +1,21 @@
+package org.gobziii.eventsservice.infrastructure.persistence.repository
+
+import jakarta.persistence.criteria.Predicate
+import org.gobziii.catalogservice.domain.model.CardRarity
+import org.gobziii.catalogservice.infrastructure.persistence.entity.CardEntity
+import org.springframework.data.jpa.domain.Specification
+
+object CardSpecifications {
+    fun byFilters(rarity: CardRarity?, query: String?): Specification<CardEntity> {
+        return Specification { root, _, cb ->
+            val predicates = mutableListOf<Predicate>()
+
+            rarity?.let { predicates += cb.equal(root.get<CardRarity>("rarity"), it) }
+            if (!query.isNullOrBlank()) {
+                predicates += cb.like(cb.lower(root.get("name")), "%${query.trim().lowercase()}%")
+            }
+
+            cb.and(*predicates.toTypedArray())
+        }
+    }
+}

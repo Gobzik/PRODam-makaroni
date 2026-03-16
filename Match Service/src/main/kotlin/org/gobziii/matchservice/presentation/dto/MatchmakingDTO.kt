@@ -1,5 +1,6 @@
 package org.gobziii.matchservice.presentation.dto
 
+import org.gobziii.matchservice.domain.model.BotDifficulty
 import org.gobziii.matchservice.domain.model.MatchGameMode
 
 data class MatchFindRequestDTO(
@@ -13,7 +14,12 @@ data class MatchFindRequestDTO(
      * ["COMBO", "PLUS"] = конкретные модификаторы.
      * Доступные: OPEN, SUDDEN_DEATH, REVERSE, PLUS, SAME, COMBO, ELEMENTAL
      */
-    val modifiers: List<String>? = null
+    val modifiers: List<String>? = null,
+    /**
+     * Сложность бота (только для BOT режима): EASY, MEDIUM, HARD.
+     * Если не передано, сложность выбирается автоматически по MMR.
+     */
+    val botDifficulty: BotDifficulty? = null
 )
 
 data class MatchmakingResponseDTO(

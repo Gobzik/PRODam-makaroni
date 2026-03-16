@@ -16,6 +16,8 @@ data class MatchmakingRequest(
     val timestamp: Instant = Instant.now(),
     /** Конкретные модификаторы, выбранные игроком. null = без модификаторов. */
     val requestedModifiers: List<String>? = null,
+    /** Явно выбранная сложность бота для режима BOT. */
+    val requestedBotDifficulty: BotDifficulty? = null,
 )
 
 enum class MatchGameMode {
