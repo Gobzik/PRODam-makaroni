@@ -28,6 +28,7 @@ class CatalogService(
     private val balancePatchRepository: BalancePatchJpaRepository,
     private val cacheService: CatalogCacheService,
     private val artworkStorageService: CardArtworkStorageService,
+    private val presignedUrlService: CardPresignedUrlService,
     private val objectMapper: ObjectMapper,
     private val balanceRules: BalanceRules,
     private val rarityRules: RarityRules
@@ -180,7 +181,7 @@ class CatalogService(
         rightPower = rightPower,
         bottomPower = bottomPower,
         leftPower = leftPower,
-        artworkUrl = artworkUrl,
+        artworkUrl = presignedUrlService.toPresignedUrlIfEnabled(artworkUrl),
         element = element
     )
 }

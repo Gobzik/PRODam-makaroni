@@ -23,7 +23,8 @@ data class CatalogProperties(
         val publicBaseUrl: String = "",
         val cardsPrefix: String = "cards",
         val maxFileSizeBytes: Long = 5L * 1024L * 1024L,
-        val allowedContentTypes: List<String> = listOf("image/png", "image/jpeg", "image/webp")
+        val allowedContentTypes: List<String> = listOf("image/png", "image/jpeg", "image/webp"),
+        val presignedExpiryMinutes: Long = 60L
     ) {
         fun toPublicUrl(objectKey: String): String {
             val cleanKey = objectKey.trimStart('/')

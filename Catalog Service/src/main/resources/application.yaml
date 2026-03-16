@@ -56,6 +56,7 @@ catalog:
     public-base-url: ${CATALOG_STORAGE_PUBLIC_BASE_URL:}
     cards-prefix: ${CATALOG_STORAGE_CARDS_PREFIX:cards}
     max-file-size-bytes: ${CATALOG_STORAGE_MAX_FILE_SIZE_BYTES:5242880}
+    presigned-expiry-minutes: ${CATALOG_STORAGE_PRESIGNED_EXPIRY_MINUTES:60}
     allowed-content-types:
       - image/png
       - image/jpeg
