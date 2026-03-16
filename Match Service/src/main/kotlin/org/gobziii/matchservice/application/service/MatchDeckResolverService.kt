@@ -1,5 +1,6 @@
 package org.gobziii.matchservice.application.service
 
+import com.fasterxml.jackson.annotation.JsonAlias
 import org.gobziii.matchservice.domain.exception.MatchmakingException
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
@@ -68,6 +69,7 @@ data class UserDeckResponse(
     val id: String,
     val name: String,
     val cardIds: List<String>,
+    @JsonAlias("active", "isActive")
     val isActive: Boolean
 )
 
