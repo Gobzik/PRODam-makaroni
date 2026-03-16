@@ -157,7 +157,7 @@ class MatchServiceLogicTest {
     }
 
     @Test
-    fun `expired turn deadline finishes match by technical defeat`() {
+    fun `expired turn deadline applies random auto move for current player`() {
         val repo = FakeMatchRepository()
         val service = MatchService(repo, FakeMatchmakingQueue(), NoopPublisher(), FakeBotMatchService(), cardStatsProvider)
 
@@ -177,10 +177,13 @@ class MatchServiceLogicTest {
 
         service.processExpiredTurns()
 
-        val finished = repo.findById("m4")!!
-        assertEquals(MatchStatus.FINISHED, finished.status)
-        assertEquals(MatchResult.PLAYER2_WIN, finished.result)
-        assertEquals(null, finished.turnDeadlineAt)
+        val updated = repo.findById("m4")!!
+        assertEquals(MatchStatus.IN_PROGRESS, updated.status)
+        assertEquals(1, updated.moves.size)
+        assertEquals("p1", updated.moves.single().playerId)
+        assertEquals("p2", updated.currentTurn)
+        val nextDeadline = updated.turnDeadlineAt
+        assertTrue(nextDeadline != null && nextDeadline.isAfter(Instant.now().minusSeconds(1)))
     }
 
     @Test
@@ -373,6 +376,26 @@ class MatchServiceLogicTest {
 
         val createdMatch = repo.findById(matchId)!!
         assertEquals(listOf("COMBO", "PLUS"), createdMatch.modifiers)
+    }
+
+    @Test
+    fun `findMatch starts bot game without modifiers when they are not provided`() {
+        val repo = FakeMatchRepository()
+        val botMatchService = FakeBotMatchService(repo)
+        val service = MatchService(repo, FakeMatchmakingQueue(), NoopPublisher(), botMatchService, cardStatsProvider)
+
+        val matchId = service.findMatch(
+            MatchmakingRequest(
+                playerId = "p1",
+                deckId = "d1",
+                deckCards = listOf("a", "b", "c", "d", "e"),
+                mmr = 1000,
+                gameMode = org.gobziii.matchservice.domain.model.MatchGameMode.BOT
+            )
+        )
+
+        val createdMatch = repo.findById(matchId)!!
+        assertEquals(emptyList<String>(), createdMatch.modifiers)
     }
 
     @Test

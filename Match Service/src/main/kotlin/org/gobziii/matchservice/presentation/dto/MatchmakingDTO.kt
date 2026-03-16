@@ -8,7 +8,7 @@ data class MatchFindRequestDTO(
     val startWithBot: Boolean = false,
     /**
      * Список модификаторов для матча. Только для BOT и FRIEND режимов.
-     * null = случайные модификаторы.
+     * null = без модификаторов (чистая игра).
      * [] = без модификаторов (чистая игра).
      * ["COMBO", "PLUS"] = конкретные модификаторы.
      * Доступные: OPEN, SUDDEN_DEATH, REVERSE, PLUS, SAME, COMBO, ELEMENTAL

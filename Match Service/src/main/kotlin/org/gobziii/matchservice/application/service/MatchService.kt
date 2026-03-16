@@ -247,11 +247,7 @@ class MatchService(
     ): String {
         val firstTurnPlayer = selectFirstTurnPlayer(request1.playerId, request2.playerId)
 
-        // Для FRIEND режима используем modifiers от инициатора; для MATCHMAKING — случайные
-        val modifiers = when (gameMode) {
-            MatchGameMode.FRIEND -> resolveModifiers(request1.requestedModifiers)
-            else -> matchModifiersService.randomModifiers()
-        }
+        val modifiers = resolveModifiers(request1.requestedModifiers)
         val boardElements = matchModifiersService.generateBoardElements(modifiers)
 
         val match = Match(
@@ -389,7 +385,7 @@ class MatchService(
                 return@forEach
             }
 
-            val modifiers = matchModifiersService.randomModifiers()
+            val modifiers = resolveModifiers(request.requestedModifiers)
             val boardElements = matchModifiersService.generateBoardElements(modifiers)
             val matchId = botMatchService.createBotMatch(request, modifiers, boardElements)
             processBotTurnsIfNeeded(matchId)
@@ -408,26 +404,50 @@ class MatchService(
             return
         }
 
-        val loserId = current.currentTurn ?: return
-        val winnerId = getNextPlayer(current, loserId)
-        val timeoutResult = when (winnerId) {
-            current.player1Id -> MatchResult.PLAYER1_WIN
-            current.player2Id -> MatchResult.PLAYER2_WIN
-            else -> MatchResult.DRAW
+        val autoMove = buildRandomAutoMoveForTimeout(current)
+        if (autoMove == null) {
+            logger.warn("Match {} timeout: no available auto move for player {}", matchId, current.currentTurn)
+            finishMatch(matchId)
+            return
         }
 
-        val finishedMatch = current.copy(
-            status = MatchStatus.FINISHED,
-            result = timeoutResult,
-            currentTurn = null,
-            turnDeadlineAt = null,
-            finishedAt = now
+        val updated = applyMove(matchId, autoMove)
+        processBotTurnsIfNeeded(matchId, updated)
+        logger.info(
+            "Match {} timeout: auto move applied for player {} with card {} at position {}",
+            matchId,
+            autoMove.playerId,
+            autoMove.cardId,
+            autoMove.position
         )
+    }
 
-        matchRepository.update(finishedMatch)
-        messagePublisher.publishMatchFinished(matchId, timeoutResult)
-        matchResultPersistenceService?.persistForFinishedMatchPlayers(finishedMatch)
-        logger.info("Match {} finished by timeout, loser={}, winner={}", matchId, loserId, winnerId)
+    private fun buildRandomAutoMoveForTimeout(match: Match): Move? {
+        val timedOutPlayerId = match.currentTurn ?: return null
+        val playerDeck = when (timedOutPlayerId) {
+            match.player1Id -> match.player1Deck
+            match.player2Id -> match.player2Deck.orEmpty()
+            else -> return null
+        }
+
+        val occupiedPositions = match.moves.map { it.position }.toSet()
+        val freePositions = (0 until BOARD_SIZE).filterNot { it in occupiedPositions }
+        if (freePositions.isEmpty()) return null
+
+        val usedCards = match.moves
+            .asSequence()
+            .filter { it.playerId == timedOutPlayerId }
+            .map { it.cardId }
+            .toSet()
+
+        val availableCards = playerDeck.filterNot { it in usedCards }
+        if (availableCards.isEmpty()) return null
+
+        return Move(
+            playerId = timedOutPlayerId,
+            cardId = availableCards.random(),
+            position = freePositions.random()
+        )
     }
 
     private fun findMoveById(match: Match, playerId: String, moveId: String): Move? {
@@ -587,9 +607,9 @@ class MatchService(
 
     private enum class Direction { UP, RIGHT, DOWN, LEFT }
 
-    /** Resolves modifiers: если null — случайные, если список — валидирует и использует. */
+    /** Resolves modifiers: если null — без модификаторов, если список — валидирует и использует. */
     private fun resolveModifiers(requested: List<String>?): List<String> =
-        if (requested == null) matchModifiersService.randomModifiers()
+        if (requested == null) emptyList()
         else matchModifiersService.validateModifiers(requested)
 
     private fun getNextPlayer(match: Match, currentPlayerId: String): String {
