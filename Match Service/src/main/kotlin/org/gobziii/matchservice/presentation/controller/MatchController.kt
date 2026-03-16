@@ -44,16 +44,15 @@ class MatchController(
     )
     fun findMatch(
         @Parameter(hidden = true) @RequestAttribute("userId") playerId: String,
-        @RequestHeader("Authorization") authorizationHeader: String,
-        @RequestBody request: MatchRequestDTO
+        @RequestHeader("Authorization") authorizationHeader: String
     ): ResponseEntity<MatchmakingResponseDTO> {
-        val resolvedDeckCards = matchDeckResolverService.resolveDeckCards(request.deckId, authorizationHeader)
+        val resolvedContext = matchDeckResolverService.resolveMatchmakingContext(authorizationHeader)
 
         val matchmakingRequest = MatchmakingRequest(
             playerId = playerId,
-            deckId = request.deckId,
-            deckCards = resolvedDeckCards,
-            mmr = request.mmr ?: 1000,
+            deckId = resolvedContext.deckId,
+            deckCards = resolvedContext.deckCards,
+            mmr = resolvedContext.mmr,
             timestamp = Instant.now()
         )
 

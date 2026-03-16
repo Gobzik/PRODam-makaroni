@@ -8,8 +8,8 @@ import org.gobziii.matchservice.domain.model.MatchResult
 import java.time.Instant
 
 data class MatchRequestDTO(
-    val deckId: String,
-    val mmr: Int? = 1000
+    val deckId: String? = null,
+    val mmr: Int? = null
 )
 
 data class MatchResponseDTO(

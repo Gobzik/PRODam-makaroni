@@ -15,7 +15,7 @@ class MatchDeckResolverService(
     private val log = LoggerFactory.getLogger(javaClass)
     private val client = RestClient.builder().baseUrl(baseUrl).build()
 
-    fun resolveDeckCards(deckId: String, authorizationHeader: String): List<String> {
+    fun resolveMatchmakingContext(authorizationHeader: String): ResolvedMatchmakingContext {
         return try {
             val type = object : ParameterizedTypeReference<List<UserDeckResponse>>() {}
             val decks = client.get()
@@ -25,27 +25,41 @@ class MatchDeckResolverService(
                 .body(type)
                 .orEmpty()
 
-            val deck = decks.firstOrNull { it.id == deckId }
-                ?: throw MatchmakingException("Deck not found: $deckId")
+            val deck = decks.firstOrNull { it.isActive }
+                ?: throw MatchmakingException("Active deck not found")
 
             if (deck.cardIds.size != 5) {
-                throw MatchmakingException("Deck must contain exactly 5 cards: $deckId")
+                throw MatchmakingException("Active deck must contain exactly 5 cards")
             }
 
-            deck.cardIds
+            if (deck.cardIds.distinct().size != deck.cardIds.size) {
+                throw MatchmakingException("Active deck must contain unique cards")
+            }
+
+            val progress = client.get()
+                .uri("/api/v1/progress")
+                .header("Authorization", authorizationHeader)
+                .retrieve()
+                .body(UserProgressResponse::class.java)
+                ?: throw MatchmakingException("Unable to load user progress")
+
+            ResolvedMatchmakingContext(
+                deckId = deck.id,
+                deckCards = deck.cardIds,
+                mmr = progress.rating
+            )
         } catch (ex: MatchmakingException) {
             throw ex
         } catch (ex: RestClientResponseException) {
             log.warn(
-                "Failed to resolve deck {} from user service, status={}, body={}",
-                deckId,
+                "Failed to resolve matchmaking context from user service, status={}, body={}",
                 ex.statusCode.value(),
                 ex.responseBodyAsString
             )
-            throw MatchmakingException("Unable to load deck by id: $deckId (user service status ${ex.statusCode.value()})")
+            throw MatchmakingException("Unable to load active deck or rating (user service status ${ex.statusCode.value()})")
         } catch (ex: Exception) {
-            log.warn("Failed to resolve deck {} from user service: {}", deckId, ex.message)
-            throw MatchmakingException("Unable to load deck by id: $deckId")
+            log.warn("Failed to resolve matchmaking context from user service: {}", ex.message)
+            throw MatchmakingException("Unable to load active deck or rating")
         }
     }
 }
@@ -55,5 +69,15 @@ data class UserDeckResponse(
     val name: String,
     val cardIds: List<String>,
     val isActive: Boolean
+)
+
+data class UserProgressResponse(
+    val rating: Int
+)
+
+data class ResolvedMatchmakingContext(
+    val deckId: String,
+    val deckCards: List<String>,
+    val mmr: Int
 )
 
