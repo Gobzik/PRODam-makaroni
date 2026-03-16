@@ -47,11 +47,11 @@ class AuthService(
 
         /** ID стартовых карт из каталога. Выдаются каждому новому пользователю. */
         val STARTER_CARD_IDS = listOf(
-            "CARD_GOSUSLUGI",
-            "CARD_YANDEX",
-            "CARD_2GIS",
-            "CARD_WILDBERRIES",
-            "CARD_TINKOFF"
+            "gosuslugi",
+            "yandex",
+            "2gis",
+            "wildberries",
+            "tbank"
         )
     }
 

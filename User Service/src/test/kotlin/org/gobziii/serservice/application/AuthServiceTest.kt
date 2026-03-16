@@ -120,7 +120,7 @@ class AuthServiceTest {
 
         assertTrue(savedDecks.any { it.name == "Колода 1" })
         assertEquals(
-            setOf("CARD_GOSUSLUGI", "CARD_YANDEX", "CARD_2GIS", "CARD_WILDBERRIES", "CARD_TINKOFF"),
+            setOf("gosuslugi", "yandex", "2gis", "wildberries", "tbank"),
             savedOwnerships.map { it.cardId }.toSet()
         )
     }
