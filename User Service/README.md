@@ -7,6 +7,7 @@
 - Email/password auth: `register`, `login`, `refreshToken`
 - Хранение долгоживущих данных в PostgreSQL
 - API для `profile`, `cards`, `decks`, `progress`
+- Social API для друзей
 - Internal API для аудита (`/api/v1/internal/audit`)
 - Flyway-миграции
 - Health endpoint
@@ -24,7 +25,12 @@
 - `PUT /api/v1/decks/{deckId}`
 - `POST /api/v1/decks/{deckId}/activate`
 - `GET /api/v1/progress`
+- `GET /api/v1/players/{playerId}/friends`
+- `POST /api/v1/players/{playerId}/friends`
+- `DELETE /api/v1/players/{playerId}/friends/{friendId}`
+- `GET /api/v1/players/{playerId}/friends/{friendId}/profile`
 - `GET /api/v1/internal/audit` (требует `X-Internal-Token`)
+- `POST /api/v1/internal/social/friend-match-context` (требует `X-Internal-Token`)
 - `GET /api/v1/health`
 
 ## Локальный запуск

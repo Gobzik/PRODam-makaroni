@@ -19,6 +19,9 @@ import org.gobziii.serservice.presentation.dto.DeckResponse
 import org.gobziii.serservice.presentation.dto.ErrorResponse
 import org.gobziii.serservice.presentation.dto.AddFriendRequest
 import org.gobziii.serservice.presentation.dto.FriendResponse
+import org.gobziii.serservice.presentation.dto.FriendProfileResponse
+import org.gobziii.serservice.presentation.dto.InternalFriendMatchContextRequest
+import org.gobziii.serservice.presentation.dto.InternalFriendMatchContextResponse
 import org.gobziii.serservice.presentation.dto.InternalMatchProgressSyncRequest
 import org.gobziii.serservice.presentation.dto.ProgressResponse
 import org.gobziii.serservice.presentation.dto.UpsertDeckRequest
@@ -129,6 +132,22 @@ class UserController(
         }
         userService.applyMatchProgressSync(request)
         return ResponseEntity.noContent().build()
+    }
+
+    @PostMapping("/internal/social/friend-match-context")
+    @Operation(
+        tags = ["Internal"],
+        summary = "Получить контекст friend-матча",
+        description = "Внутренний endpoint для Match Service"
+    )
+    fun getInternalFriendMatchContext(
+        @RequestHeader(name = "X-Internal-Token", required = false) internalToken: String?,
+        @Valid @RequestBody request: InternalFriendMatchContextRequest
+    ): ResponseEntity<InternalFriendMatchContextResponse> {
+        if (internalToken != authProperties.internalAuditToken) {
+            throw UnauthorizedException("Invalid internal token")
+        }
+        return ResponseEntity.ok(userService.buildInternalFriendMatchContext(request.challengerId, request.friendId))
     }
 
     @GetMapping("/decks")
@@ -287,6 +306,17 @@ class UserController(
         requireSelfAccess(playerId, userId)
         userService.removeFriend(playerId, friendId)
         return ResponseEntity.noContent().build()
+    }
+
+    @GetMapping("/players/{playerId}/friends/{friendId}/profile")
+    @Operation(tags = ["Social"], summary = "Профиль друга", description = "Возвращает профиль игрока только если он в друзьях")
+    fun getFriendProfile(
+        @PathVariable playerId: String,
+        @PathVariable friendId: String,
+        @Parameter(hidden = true) @RequestAttribute("userId") userId: String
+    ): ResponseEntity<FriendProfileResponse> {
+        requireSelfAccess(playerId, userId)
+        return ResponseEntity.ok(userService.getFriendProfile(playerId, friendId))
     }
 
     private fun requireSelfAccess(pathPlayerId: String, authUserId: String) {

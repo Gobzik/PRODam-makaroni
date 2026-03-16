@@ -1,6 +1,7 @@
 package org.gobziii.matchservice.infrastructure.service
 
 import org.gobziii.matchservice.application.port.output.MatchmakingQueue
+import org.gobziii.matchservice.domain.model.MatchGameMode
 import org.gobziii.matchservice.domain.model.MatchmakingRequest
 import org.springframework.data.redis.core.HashOperations
 import org.springframework.data.redis.core.RedisTemplate
@@ -58,6 +59,7 @@ class RedisMatchmakingQueue(
             .mapNotNull { candidateJson ->
                 runCatching { objectMapper.readValue(candidateJson, MatchmakingRequest::class.java) }.getOrNull()
             }
+            .filter { it.gameMode == MatchGameMode.MATCHMAKING }
             .filter { it.playerId != request.playerId }
 
         if (candidates.isEmpty()) {

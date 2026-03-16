@@ -238,6 +238,8 @@ data class AchievementResponse(
 data class FriendResponse(
     @field:Schema(description = "Стабильный numeric ID друга", example = "9900177")
     val id: Long,
+    @field:Schema(description = "Внутренний ID пользователя (UUID)", example = "7dc8f5da-0e4f-4c80-8773-53de4ad2f8d2")
+    val userId: String,
     @field:Schema(description = "Ник друга", example = "alex")
     val username: String,
     @field:Schema(description = "URL аватара", nullable = true, example = "https://cdn.example.com/avatar/alex.png")
@@ -252,6 +254,48 @@ data class AddFriendRequest(
     @field:Size(max = 64)
     @field:Schema(description = "Username друга", example = "alex")
     val username: String
+)
+
+@Schema(description = "Профиль друга")
+data class FriendProfileResponse(
+    @field:Schema(description = "Стабильный numeric ID друга", example = "9900177")
+    val id: Long,
+    @field:Schema(description = "Внутренний ID пользователя (UUID)", example = "7dc8f5da-0e4f-4c80-8773-53de4ad2f8d2")
+    val userId: String,
+    @field:Schema(description = "Имя игрока", example = "alex")
+    val username: String,
+    @field:Schema(description = "URL аватара", nullable = true)
+    val avatarUrl: String?,
+    @field:Schema(description = "Название ранга", example = "Gold")
+    val rankTitle: String,
+    @field:Schema(description = "Рейтинг", example = "1240")
+    val rating: Int,
+    @field:Schema(description = "Победы", example = "20")
+    val wins: Int,
+    @field:Schema(description = "Поражения", example = "12")
+    val losses: Int,
+    @field:Schema(description = "Win rate в процентах", example = "62.5")
+    val winRate: Float,
+    @field:Schema(description = "Всего матчей", example = "32")
+    val matchesPlayed: Int
+)
+
+@Schema(description = "Внутренний запрос контекста friend-матча")
+data class InternalFriendMatchContextRequest(
+    @field:NotBlank
+    val challengerId: String,
+    @field:NotBlank
+    val friendId: String
+)
+
+@Schema(description = "Внутренний ответ контекста friend-матча")
+data class InternalFriendMatchContextResponse(
+    val challengerDeckId: String,
+    val challengerDeckCards: List<String>,
+    val challengerMmr: Int,
+    val friendDeckId: String,
+    val friendDeckCards: List<String>,
+    val friendMmr: Int
 )
 
 @Schema(description = "Внутренний запрос на синхронизацию прогресса после матча")

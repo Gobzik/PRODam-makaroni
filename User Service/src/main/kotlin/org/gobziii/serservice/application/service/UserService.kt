@@ -19,7 +19,9 @@ import org.gobziii.serservice.infrastructure.service.MatchClient
 import org.gobziii.serservice.presentation.dto.AchievementResponse
 import org.gobziii.serservice.presentation.dto.AddUserCardResponse
 import org.gobziii.serservice.presentation.dto.FriendResponse
+import org.gobziii.serservice.presentation.dto.FriendProfileResponse
 import org.gobziii.serservice.presentation.dto.InternalMatchProgressSyncRequest
+import org.gobziii.serservice.presentation.dto.InternalFriendMatchContextResponse
 import org.gobziii.serservice.presentation.dto.PlayerCardResponse
 import org.gobziii.serservice.presentation.dto.PlayerDeckResponse
 import org.gobziii.serservice.presentation.dto.PlayerProfileResponse
@@ -347,6 +349,7 @@ class UserService(
             val friend = friendsById[link.friendId] ?: return@mapNotNull null
             FriendResponse(
                 id = stableNumericId(friend.id),
+                userId = friend.id,
                 username = friend.displayName,
                 avatarUrl = friend.avatarUrl,
                 status = resolveFriendStatus(friend.id, friend.lastLoginAt)
@@ -368,9 +371,50 @@ class UserService(
 
         return FriendResponse(
             id = stableNumericId(target.id),
+            userId = target.id,
             username = target.displayName,
             avatarUrl = target.avatarUrl,
             status = resolveFriendStatus(target.id, target.lastLoginAt)
+        )
+    }
+
+    fun getFriendProfile(playerId: String, friendId: String): FriendProfileResponse {
+        ensureFriends(playerId, friendId)
+        val profile = getPlayerProfile(friendId)
+        return FriendProfileResponse(
+            id = profile.id,
+            userId = friendId,
+            username = profile.username,
+            avatarUrl = profile.avatarUrl,
+            rankTitle = profile.rankTitle,
+            rating = profile.rating,
+            wins = profile.wins,
+            losses = profile.losses,
+            winRate = profile.winRate,
+            matchesPlayed = profile.matchesPlayed
+        )
+    }
+
+    fun buildInternalFriendMatchContext(challengerId: String, friendId: String): InternalFriendMatchContextResponse {
+        ensureFriends(challengerId, friendId)
+
+        val challengerDeck = requireActiveBattleDeck(challengerId)
+        val friendDeck = requireActiveBattleDeck(friendId)
+
+        val challengerMmr = progressRepository.findById(challengerId)
+            .orElseThrow { NotFoundException("Progress not found") }
+            .rating
+        val friendMmr = progressRepository.findById(friendId)
+            .orElseThrow { NotFoundException("Progress not found") }
+            .rating
+
+        return InternalFriendMatchContextResponse(
+            challengerDeckId = challengerDeck.id,
+            challengerDeckCards = deckCardIds(challengerDeck),
+            challengerMmr = challengerMmr,
+            friendDeckId = friendDeck.id,
+            friendDeckCards = deckCardIds(friendDeck),
+            friendMmr = friendMmr
         )
     }
 
@@ -405,6 +449,40 @@ class UserService(
         if (missing.isNotEmpty()) {
             throw ValidationException("Cards not in your collection: $missing")
         }
+    }
+
+    private fun ensureFriends(playerId: String, friendId: String) {
+        userRepository.findById(playerId).orElseThrow { NotFoundException("User not found") }
+        userRepository.findById(friendId).orElseThrow { NotFoundException("Friend not found") }
+        if (!friendRepository.existsByPlayerIdAndFriendId(playerId, friendId)) {
+            throw ValidationException("Target player is not in your friends list")
+        }
+    }
+
+    private fun requireActiveBattleDeck(userId: String): DeckEntity {
+        val deck = deckRepository.findByUserId(userId).firstOrNull { it.isActive }
+            ?: throw ValidationException("Active deck not found")
+        val cardIds = deckCardIds(deck)
+        if (cardIds.size != 5) {
+            throw ValidationException("Active deck must contain exactly 5 cards")
+        }
+        if (cardIds.distinct().size != cardIds.size) {
+            throw ValidationException("Active deck must contain unique cards")
+        }
+
+        val ownedIds = cardsRepository.findByUserId(userId)
+            .filter { it.quantity > 0 }
+            .map { it.cardId }
+            .toSet()
+        val locked = cardIds.filter { it !in ownedIds }
+        if (locked.isNotEmpty()) {
+            throw ValidationException("Active deck contains locked cards: $locked")
+        }
+        return deck
+    }
+
+    private fun deckCardIds(deck: DeckEntity): List<String> {
+        return deck.cardIds.split(",").filter { it.isNotBlank() }
     }
 
     private fun DeckEntity.toResponse(): DeckResponse {

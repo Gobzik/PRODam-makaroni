@@ -7,8 +7,19 @@ data class MatchmakingRequest(
     val deckId: String,
     val deckCards: List<String>,
     val mmr: Int = 1000,
+    val gameMode: MatchGameMode = MatchGameMode.MATCHMAKING,
+    val targetPlayerId: String? = null,
+    val targetDeckId: String? = null,
+    val targetDeckCards: List<String>? = null,
+    val targetMmr: Int? = null,
     val timestamp: Instant = Instant.now(),
 )
+
+enum class MatchGameMode {
+    MATCHMAKING,
+    BOT,
+    FRIEND
+}
 
 data class MatchmakingResult(
     val matchId: String,

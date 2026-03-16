@@ -1,6 +1,7 @@
 package org.gobziii.matchservice.infrastructure.persistence.entity
 
 import jakarta.persistence.*
+import org.gobziii.matchservice.domain.model.MatchGameMode
 import org.gobziii.matchservice.domain.model.MatchStatus
 import org.gobziii.matchservice.domain.model.MatchResult
 import java.time.Instant
@@ -28,6 +29,15 @@ class MatchEntity(
     val player2Deck: List<String>,
 
     @Enumerated(EnumType.STRING)
+    @Column(name = "game_mode", nullable = false)
+    var gameMode: MatchGameMode = MatchGameMode.MATCHMAKING,
+
+    @ElementCollection
+    @CollectionTable(name = "match_modifiers", joinColumns = [JoinColumn(name = "match_id")])
+    @Column(name = "modifier")
+    var modifiers: List<String> = emptyList(),
+
+    @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     var status: MatchStatus,
 
@@ -52,4 +62,4 @@ class MatchEntity(
 
     @Column(name = "created_at", nullable = false)
     var createdAt: Instant = Instant.now(),
-    )
+)

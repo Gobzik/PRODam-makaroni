@@ -12,6 +12,8 @@ import org.gobziii.matchservice.application.service.MatchCatalogCardService
 import org.gobziii.matchservice.application.service.MatchDeckResolverService
 import org.gobziii.matchservice.application.service.MatchResultPersistenceService
 import org.gobziii.matchservice.application.port.input.MatchUseCase
+import org.gobziii.matchservice.domain.exception.MatchmakingException
+import org.gobziii.matchservice.domain.model.MatchGameMode
 import org.gobziii.matchservice.domain.model.MatchmakingRequest
 import org.gobziii.matchservice.domain.model.Move
 import org.gobziii.matchservice.presentation.dto.*
@@ -45,17 +47,43 @@ class MatchController(
     )
     fun findMatch(
         @Parameter(hidden = true) @RequestAttribute("userId") playerId: String,
-        @RequestHeader("Authorization") authorizationHeader: String
+        @RequestHeader("Authorization") authorizationHeader: String,
+        @RequestBody(required = false) request: MatchFindRequestDTO?
     ): ResponseEntity<MatchmakingResponseDTO> {
-        val resolvedContext = matchDeckResolverService.resolveMatchmakingContext(authorizationHeader)
+        val gameMode = request?.gameMode ?: MatchGameMode.MATCHMAKING
 
-        val matchmakingRequest = MatchmakingRequest(
-            playerId = playerId,
-            deckId = resolvedContext.deckId,
-            deckCards = resolvedContext.deckCards,
-            mmr = resolvedContext.mmr,
-            timestamp = Instant.now()
-        )
+        val matchmakingRequest = when (gameMode) {
+            MatchGameMode.FRIEND -> {
+                val friendId = request?.friendId?.takeIf { it.isNotBlank() }
+                    ?: throw MatchmakingException("friendId is required for FRIEND mode")
+                val friendContext = matchDeckResolverService.resolveFriendMatchContext(playerId, friendId)
+                MatchmakingRequest(
+                    playerId = playerId,
+                    deckId = friendContext.challengerDeckId,
+                    deckCards = friendContext.challengerDeckCards,
+                    mmr = friendContext.challengerMmr,
+                    gameMode = MatchGameMode.FRIEND,
+                    targetPlayerId = friendId,
+                    targetDeckId = friendContext.friendDeckId,
+                    targetDeckCards = friendContext.friendDeckCards,
+                    targetMmr = friendContext.friendMmr,
+                    timestamp = Instant.now()
+                )
+            }
+
+            MatchGameMode.BOT,
+            MatchGameMode.MATCHMAKING -> {
+                val resolvedContext = matchDeckResolverService.resolveMatchmakingContext(authorizationHeader)
+                MatchmakingRequest(
+                    playerId = playerId,
+                    deckId = resolvedContext.deckId,
+                    deckCards = resolvedContext.deckCards,
+                    mmr = resolvedContext.mmr,
+                    gameMode = gameMode,
+                    timestamp = Instant.now()
+                )
+            }
+        }
 
         val result = matchUseCase.findMatch(matchmakingRequest)
 
@@ -64,7 +92,8 @@ class MatchController(
                 MatchmakingResponseDTO(
                     status = "QUEUED",
                     matchId = null,
-                    message = "Added to matchmaking queue"
+                    message = "Added to matchmaking queue",
+                    gameMode = MatchGameMode.MATCHMAKING
                 )
             )
         } else {
@@ -72,7 +101,8 @@ class MatchController(
                 MatchmakingResponseDTO(
                     status = "MATCH_FOUND",
                     matchId = result,
-                    message = "Match found"
+                    message = "Match found",
+                    gameMode = gameMode
                 )
             )
         }
@@ -154,6 +184,8 @@ class MatchController(
             id = match.id,
             player1Id = match.player1Id,
             player2Id = match.player2Id,
+            gameMode = match.gameMode,
+            modifiers = match.modifiers,
             status = match.status,
             currentTurn = match.currentTurn,
             moves = match.moves.map { MoveDTO.fromDomain(it, cards[it.cardId]) },

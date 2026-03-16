@@ -9,6 +9,8 @@ data class Match(
     val player2Id: String? = null,
     val player1Deck: List<String>,
     val player2Deck: List<String>? = null,
+    val gameMode: MatchGameMode = MatchGameMode.MATCHMAKING,
+    val modifiers: List<String> = emptyList(),
     val status: MatchStatus = MatchStatus.SEARCHING,
     val currentTurn: String? = null,
     val moves: MutableList<Move> = mutableListOf(),

@@ -2,6 +2,7 @@ package org.gobziii.matchservice.application.service
 
 import org.gobziii.matchservice.application.port.output.MatchRepository
 import org.gobziii.matchservice.application.port.output.MessagePublisher
+import org.gobziii.matchservice.domain.model.MatchGameMode
 import org.gobziii.matchservice.domain.model.Match
 import org.gobziii.matchservice.domain.model.MatchStatus
 import org.gobziii.matchservice.domain.model.MatchmakingRequest
@@ -21,7 +22,7 @@ open class BotMatchService(
         private const val TURN_TIMEOUT_SECONDS = 180L
     }
 
-    open fun createBotMatch(request: MatchmakingRequest): String {
+    open fun createBotMatch(request: MatchmakingRequest, modifiers: List<String> = emptyList()): String {
         val botDeck = tripleTriadBotClient.requestBotDeck(request.deckCards)
         val firstTurnPlayer = if (Random.nextBoolean()) request.playerId else BOT_PLAYER_ID
 
@@ -30,6 +31,8 @@ open class BotMatchService(
             player2Id = BOT_PLAYER_ID,
             player1Deck = request.deckCards,
             player2Deck = botDeck,
+            gameMode = MatchGameMode.BOT,
+            modifiers = modifiers,
             status = MatchStatus.STARTED,
             currentTurn = firstTurnPlayer,
             startedAt = Instant.now(),

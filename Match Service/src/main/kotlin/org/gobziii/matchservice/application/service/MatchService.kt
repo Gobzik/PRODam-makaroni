@@ -11,6 +11,7 @@ import org.gobziii.matchservice.domain.exception.MatchmakingException
 import org.gobziii.matchservice.domain.exception.NotYourTurnException
 import org.gobziii.matchservice.domain.exception.MatchOperationException
 import org.gobziii.matchservice.domain.model.Match
+import org.gobziii.matchservice.domain.model.MatchGameMode
 import org.gobziii.matchservice.domain.model.MatchResult
 import org.gobziii.matchservice.domain.model.MatchStatus
 import org.gobziii.matchservice.domain.model.MatchmakingRequest
@@ -30,7 +31,8 @@ class MatchService(
     private val messagePublisher: MessagePublisher,
     private val botMatchService: BotMatchService,
     private val cardStatsProvider: MatchCardStatsProvider,
-    private val matchResultPersistenceService: MatchResultPersistenceService? = null
+    private val matchResultPersistenceService: MatchResultPersistenceService? = null,
+    private val matchModifiersService: MatchModifiersService = MatchModifiersService()
 ) : MatchUseCase {
 
     companion object {
@@ -53,12 +55,49 @@ class MatchService(
             throw MatchmakingException("Player already has an active match")
         }
 
+        when (request.gameMode) {
+            MatchGameMode.BOT -> {
+                return botMatchService.createBotMatch(request, matchModifiersService.randomModifiers())
+            }
+
+            MatchGameMode.FRIEND -> {
+                val friendId = request.targetPlayerId
+                    ?: throw MatchmakingException("Friend player id is required for FRIEND mode")
+                val friendDeck = request.targetDeckCards
+                    ?: throw MatchmakingException("Friend deck is required for FRIEND mode")
+                val friendMmr = request.targetMmr ?: 1000
+                val friendDeckId = request.targetDeckId ?: "friend-deck"
+
+                validateDeck(friendDeck)
+                if (friendId == request.playerId) {
+                    throw MatchmakingException("Cannot start FRIEND match with yourself")
+                }
+                if (matchRepository.findActiveMatches(friendId).isNotEmpty()) {
+                    throw MatchmakingException("Friend already has an active match")
+                }
+
+                val friendRequest = MatchmakingRequest(
+                    playerId = friendId,
+                    deckId = friendDeckId,
+                    deckCards = friendDeck,
+                    mmr = friendMmr,
+                    gameMode = MatchGameMode.FRIEND,
+                    timestamp = request.timestamp
+                )
+                return createMatch(request, friendRequest, MatchGameMode.FRIEND)
+            }
+
+            MatchGameMode.MATCHMAKING -> {
+                // Continue to queue-based branch below.
+            }
+        }
+
         val opponent = matchmakingQueue.findOpponent(request)
 
         return if (opponent != null) {
             matchmakingQueue.removeFromQueue(request.playerId)
             matchmakingQueue.removeFromQueue(opponent.playerId)
-            createMatch(request, opponent)
+            createMatch(request, opponent, MatchGameMode.MATCHMAKING)
         } else {
             matchmakingQueue.addToQueue(request)
             logger.debug("Player {} added to matchmaking queue", request.playerId)
@@ -191,7 +230,8 @@ class MatchService(
 
     private fun createMatch(
         request1: MatchmakingRequest,
-        request2: MatchmakingRequest
+        request2: MatchmakingRequest,
+        gameMode: MatchGameMode
     ): String {
         val firstTurnPlayer = selectFirstTurnPlayer(request1.playerId, request2.playerId)
 
@@ -200,6 +240,8 @@ class MatchService(
             player2Id = request2.playerId,
             player1Deck = request1.deckCards,
             player2Deck = request2.deckCards,
+            gameMode = gameMode,
+            modifiers = matchModifiersService.randomModifiers(),
             status = MatchStatus.STARTED,
             currentTurn = firstTurnPlayer,
             startedAt = Instant.now(),

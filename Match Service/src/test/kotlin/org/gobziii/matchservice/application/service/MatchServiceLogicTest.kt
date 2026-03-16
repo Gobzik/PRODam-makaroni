@@ -628,7 +628,7 @@ private class FakeBotMatchService(
 ) : BotMatchService(FakeMatchRepository(), NoopPublisher(), TripleTriadBotClient("http://localhost:65535")) {
     val createdForPlayers = mutableListOf<String>()
 
-    override fun createBotMatch(request: MatchmakingRequest): String {
+    override fun createBotMatch(request: MatchmakingRequest, modifiers: List<String>): String {
         createdForPlayers.add(request.playerId)
         val matchId = "bot-${request.playerId}"
         repository?.save(
@@ -638,6 +638,7 @@ private class FakeBotMatchService(
                 player2Id = BOT_PLAYER_ID,
                 player1Deck = request.deckCards,
                 player2Deck = listOf("f", "g", "h", "i", "j"),
+                modifiers = modifiers,
                 status = MatchStatus.STARTED,
                 currentTurn = firstTurnPlayerId,
                 startedAt = Instant.now(),
