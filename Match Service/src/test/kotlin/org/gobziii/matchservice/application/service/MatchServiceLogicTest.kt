@@ -10,6 +10,7 @@ import org.gobziii.matchservice.domain.model.MatchResult
 import org.gobziii.matchservice.domain.model.MatchStatus
 import org.gobziii.matchservice.domain.model.MatchmakingRequest
 import org.gobziii.matchservice.domain.model.Move
+import org.gobziii.matchservice.presentation.dto.MoveCardDTO
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertThrows
@@ -19,10 +20,25 @@ import java.time.Instant
 
 class MatchServiceLogicTest {
 
+    private val cardStatsProvider = FakeCardStatsProvider(
+        mapOf(
+            "a" to MoveCardDTO("a", "A", top = 1, bottom = 1, left = 1, right = 8, rarity = "COMMON"),
+            "b" to MoveCardDTO("b", "B", top = 1, bottom = 1, left = 1, right = 1, rarity = "COMMON"),
+            "c" to MoveCardDTO("c", "C", top = 1, bottom = 1, left = 1, right = 1, rarity = "COMMON"),
+            "d" to MoveCardDTO("d", "D", top = 1, bottom = 1, left = 1, right = 1, rarity = "COMMON"),
+            "e" to MoveCardDTO("e", "E", top = 1, bottom = 1, left = 1, right = 1, rarity = "COMMON"),
+            "f" to MoveCardDTO("f", "F", top = 1, bottom = 1, left = 3, right = 1, rarity = "COMMON"),
+            "g" to MoveCardDTO("g", "G", top = 1, bottom = 1, left = 1, right = 1, rarity = "COMMON"),
+            "h" to MoveCardDTO("h", "H", top = 1, bottom = 1, left = 1, right = 1, rarity = "COMMON"),
+            "i" to MoveCardDTO("i", "I", top = 1, bottom = 1, left = 1, right = 1, rarity = "COMMON"),
+            "j" to MoveCardDTO("j", "J", top = 1, bottom = 1, left = 1, right = 1, rarity = "COMMON")
+        )
+    )
+
     @Test
     fun `cancelMatchmaking removes player from queue`() {
         val queue = FakeMatchmakingQueue().apply { addPlayer("p1") }
-        val service = MatchService(FakeMatchRepository(), queue, NoopPublisher(), FakeBotMatchService())
+        val service = MatchService(FakeMatchRepository(), queue, NoopPublisher(), FakeBotMatchService(), cardStatsProvider)
 
         assertTrue(service.cancelMatchmaking("p1"))
         assertFalse(service.cancelMatchmaking("p1"))
@@ -30,7 +46,7 @@ class MatchServiceLogicTest {
 
     @Test
     fun `findMatch rejects deck that is not exactly five cards`() {
-        val service = MatchService(FakeMatchRepository(), FakeMatchmakingQueue(), NoopPublisher(), FakeBotMatchService())
+        val service = MatchService(FakeMatchRepository(), FakeMatchmakingQueue(), NoopPublisher(), FakeBotMatchService(), cardStatsProvider)
 
         assertThrows(MatchmakingException::class.java) {
             service.findMatch(
@@ -47,7 +63,7 @@ class MatchServiceLogicTest {
     @Test
     fun `makeMove rejects board position outside 3x3 range`() {
         val repo = FakeMatchRepository()
-        val service = MatchService(repo, FakeMatchmakingQueue(), NoopPublisher(), FakeBotMatchService())
+        val service = MatchService(repo, FakeMatchmakingQueue(), NoopPublisher(), FakeBotMatchService(), cardStatsProvider)
 
         repo.save(
             Match(
@@ -73,7 +89,7 @@ class MatchServiceLogicTest {
     @Test
     fun `match finishes on ninth move and result is based on occupied cells`() {
         val repo = FakeMatchRepository()
-        val service = MatchService(repo, FakeMatchmakingQueue(), NoopPublisher(), FakeBotMatchService())
+        val service = MatchService(repo, FakeMatchmakingQueue(), NoopPublisher(), FakeBotMatchService(), cardStatsProvider)
 
         val moves = mutableListOf(
             Move(playerId = "p1", cardId = "a", position = 0),
@@ -113,7 +129,7 @@ class MatchServiceLogicTest {
     @Test
     fun `duplicate moveId with same payload is idempotent`() {
         val repo = FakeMatchRepository()
-        val service = MatchService(repo, FakeMatchmakingQueue(), NoopPublisher(), FakeBotMatchService())
+        val service = MatchService(repo, FakeMatchmakingQueue(), NoopPublisher(), FakeBotMatchService(), cardStatsProvider)
 
         repo.save(
             Match(
@@ -126,7 +142,7 @@ class MatchServiceLogicTest {
                 currentTurn = "p2",
                 moves = mutableListOf(Move(moveId = "mv-1", playerId = "p1", cardId = "a", position = 0)),
                 startedAt = Instant.now(),
-                turnDeadlineAt = Instant.now().plusSeconds(60)
+                turnDeadlineAt = Instant.now().plusSeconds(180)
             )
         )
 
@@ -142,7 +158,7 @@ class MatchServiceLogicTest {
     @Test
     fun `expired turn deadline finishes match by technical defeat`() {
         val repo = FakeMatchRepository()
-        val service = MatchService(repo, FakeMatchmakingQueue(), NoopPublisher(), FakeBotMatchService())
+        val service = MatchService(repo, FakeMatchmakingQueue(), NoopPublisher(), FakeBotMatchService(), cardStatsProvider)
 
         repo.save(
             Match(
@@ -171,7 +187,7 @@ class MatchServiceLogicTest {
         val repo = FakeMatchRepository()
         val queue = FakeMatchmakingQueue()
         val botMatchService = FakeBotMatchService()
-        val service = MatchService(repo, queue, NoopPublisher(), botMatchService)
+        val service = MatchService(repo, queue, NoopPublisher(), botMatchService, cardStatsProvider)
 
         queue.queuedBefore = listOf(
             MatchmakingRequest(
@@ -187,6 +203,42 @@ class MatchServiceLogicTest {
 
         assertTrue(queue.removedPlayers.contains("p1"))
         assertEquals(listOf("p1"), botMatchService.createdForPlayers)
+    }
+
+    @Test
+    fun `makeMove captures adjacent opponent card when side power is higher`() {
+        val repo = FakeMatchRepository()
+        val service = MatchService(repo, FakeMatchmakingQueue(), NoopPublisher(), FakeBotMatchService(), cardStatsProvider)
+
+        repo.save(
+            Match(
+                id = "m5",
+                player1Id = "p1",
+                player2Id = "p2",
+                player1Deck = listOf("a", "b", "c", "d", "e"),
+                player2Deck = listOf("f", "g", "h", "i", "j"),
+                status = MatchStatus.IN_PROGRESS,
+                currentTurn = "p1",
+                moves = mutableListOf(Move(playerId = "p2", cardId = "f", position = 1)),
+                startedAt = Instant.now()
+            )
+        )
+
+        val updated = service.makeMove(
+            "m5",
+            Move(playerId = "p1", cardId = "a", position = 0)
+        )
+
+        val captured = updated.moves.first { it.position == 1 }
+        assertEquals("p1", captured.playerId)
+    }
+}
+
+private class FakeCardStatsProvider(
+    private val stats: Map<String, MoveCardDTO>
+) : MatchCardStatsProvider {
+    override fun resolveAll(cardIds: Collection<String>): Map<String, MoveCardDTO> {
+        return cardIds.distinct().mapNotNull { id -> stats[id]?.let { id to it } }.toMap()
     }
 }
 

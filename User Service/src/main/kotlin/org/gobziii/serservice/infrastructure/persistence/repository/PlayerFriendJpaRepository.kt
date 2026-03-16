@@ -8,5 +8,6 @@ interface PlayerFriendJpaRepository : JpaRepository<PlayerFriendEntity, PlayerFr
     fun findByPlayerId(playerId: String): List<PlayerFriendEntity>
     fun existsByPlayerIdAndFriendId(playerId: String, friendId: String): Boolean
     fun deleteByPlayerIdAndFriendId(playerId: String, friendId: String): Long
+    fun deleteByPlayerIdOrFriendId(playerId: String, friendId: String): Long
 }
 

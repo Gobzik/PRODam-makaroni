@@ -9,6 +9,7 @@ import org.gobziii.serservice.infrastructure.persistence.repository.CardOwnershi
 import org.gobziii.serservice.infrastructure.persistence.repository.DeckJpaRepository
 import org.gobziii.serservice.infrastructure.persistence.repository.PlayerProgressJpaRepository
 import org.gobziii.serservice.infrastructure.persistence.repository.PlayerFriendJpaRepository
+import org.gobziii.serservice.infrastructure.persistence.repository.RefreshTokenJpaRepository
 import org.gobziii.serservice.infrastructure.persistence.repository.UserJpaRepository
 import org.gobziii.serservice.infrastructure.service.CatalogCardDto
 import org.gobziii.serservice.infrastructure.service.CatalogClient
@@ -41,6 +42,7 @@ class UserService(
     private val cardsRepository: CardOwnershipJpaRepository,
     private val progressRepository: PlayerProgressJpaRepository,
     private val friendRepository: PlayerFriendJpaRepository,
+    private val refreshTokenRepository: RefreshTokenJpaRepository,
     private val catalogClient: CatalogClient,
     private val matchClient: MatchClient,
     private val auditService: AuditService
@@ -322,6 +324,19 @@ class UserService(
             ?.friendId
             ?: throw NotFoundException("Friend not found")
         friendRepository.deleteByPlayerIdAndFriendId(playerId, friendId)
+    }
+
+    fun deleteCurrentUser(userId: String, requestId: String) {
+        val user = userRepository.findById(userId).orElseThrow { NotFoundException("User not found") }
+
+        auditService.write(userId, requestId, "ACCOUNT_DELETED", mapOf("userId" to userId))
+
+        friendRepository.deleteByPlayerIdOrFriendId(userId, userId)
+        deckRepository.deleteByUserId(userId)
+        cardsRepository.deleteByUserId(userId)
+        refreshTokenRepository.deleteByUserId(userId)
+        progressRepository.deleteById(userId)
+        userRepository.delete(user)
     }
 
     private fun validateCardOwnership(userId: String, cardIds: List<String>) {

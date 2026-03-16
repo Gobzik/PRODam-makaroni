@@ -30,6 +30,30 @@ class UserController(
     private val userService: UserService
 ) {
 
+    @DeleteMapping("/users/me")
+    @Operation(
+        tags = ["Users"],
+        summary = "Удалить текущего пользователя",
+        description = "Удаляет аккаунт текущего пользователя и связанные данные.",
+        security = [SecurityRequirement(name = "bearerAuth")]
+    )
+    @ApiResponses(
+        value = [
+            ApiResponse(responseCode = "204", description = "Пользователь удален"),
+            ApiResponse(responseCode = "401", description = "Проблема с access token", content = [Content(schema = Schema(implementation = ErrorResponse::class))]),
+            ApiResponse(responseCode = "404", description = "Пользователь не найден", content = [Content(schema = Schema(implementation = ErrorResponse::class))])
+        ]
+    )
+    fun deleteCurrentUser(
+        @Parameter(hidden = true) @RequestAttribute("userId") userId: String,
+        @Parameter(description = "Корреляционный ID запроса", example = "9cdf8930-02b1-4d36-a1c1-8cb68f1059dd")
+        @RequestHeader(name = "X-Request-Id", required = false) requestIdHeader: String?
+    ): ResponseEntity<Void> {
+        val requestId = requestIdHeader ?: UUID.randomUUID().toString()
+        userService.deleteCurrentUser(userId, requestId)
+        return ResponseEntity.noContent().build()
+    }
+
     @GetMapping("/cards")
     @Operation(
         tags = ["Cards"],

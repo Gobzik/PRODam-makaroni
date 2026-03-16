@@ -11,7 +11,7 @@ import java.util.concurrent.ConcurrentHashMap
 @Service
 class MatchCatalogCardService(
     @Value("\${match.catalog.base-url:http://localhost:8083}") baseUrl: String
-) {
+) : MatchCardStatsProvider {
     private val log = LoggerFactory.getLogger(javaClass)
     private val client = RestClient.builder().baseUrl(baseUrl).build()
     private val cache = ConcurrentHashMap<String, MoveCardDTO>()
@@ -34,7 +34,7 @@ class MatchCatalogCardService(
         }
     }
 
-    fun resolveAll(cardIds: Collection<String>): Map<String, MoveCardDTO> {
+    override fun resolveAll(cardIds: Collection<String>): Map<String, MoveCardDTO> {
         val unresolved = cardIds.filterNot { cache.containsKey(it) }
         if (unresolved.isEmpty()) {
             return cardIds.mapNotNull { id -> cache[id]?.let { id to it } }.toMap()

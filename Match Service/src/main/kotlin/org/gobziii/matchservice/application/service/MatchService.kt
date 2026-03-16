@@ -15,6 +15,7 @@ import org.gobziii.matchservice.domain.model.MatchResult
 import org.gobziii.matchservice.domain.model.MatchStatus
 import org.gobziii.matchservice.domain.model.MatchmakingRequest
 import org.gobziii.matchservice.domain.model.Move
+import org.gobziii.matchservice.presentation.dto.MoveCardDTO
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -27,7 +28,8 @@ class MatchService(
     private val matchRepository: MatchRepository,
     private val matchmakingQueue: MatchmakingQueue,
     private val messagePublisher: MessagePublisher,
-    private val botMatchService: BotMatchService
+    private val botMatchService: BotMatchService,
+    private val cardStatsProvider: MatchCardStatsProvider
 ) : MatchUseCase {
 
     companion object {
@@ -88,8 +90,10 @@ class MatchService(
 
         val nextTurn = getNextPlayer(match, move.playerId)
 
+        val updatedMoves = applyCaptures(match, move)
+
         val updatedMatch = match.copy(
-            moves = match.moves.toMutableList().apply { add(move) },
+            moves = updatedMoves,
             currentTurn = nextTurn,
             status = MatchStatus.IN_PROGRESS,
             turnDeadlineAt = Instant.now().plusSeconds(TURN_TIMEOUT_SECONDS)
@@ -360,6 +364,67 @@ class MatchService(
         return existingMove.playerId == newMove.playerId &&
             existingMove.cardId == newMove.cardId &&
             existingMove.position == newMove.position
+    }
+
+    private fun applyCaptures(match: Match, newMove: Move): MutableList<Move> {
+        val moves = match.moves.toMutableList().apply { add(newMove) }
+
+        val cardIds = moves.map { it.cardId }
+        val statsByCardId = cardStatsProvider.resolveAll(cardIds)
+        val newCardStats = statsByCardId[newMove.cardId] ?: return moves
+
+        val neighbors = listOfNotNull(
+            neighbor(newMove.position, Direction.UP),
+            neighbor(newMove.position, Direction.RIGHT),
+            neighbor(newMove.position, Direction.DOWN),
+            neighbor(newMove.position, Direction.LEFT)
+        )
+
+        for ((direction, neighborPosition) in neighbors) {
+            val neighborIndex = moves.indexOfFirst { it.position == neighborPosition }
+            if (neighborIndex < 0) continue
+
+            val neighborMove = moves[neighborIndex]
+            if (neighborMove.playerId == newMove.playerId) continue
+
+            val neighborStats = statsByCardId[neighborMove.cardId] ?: continue
+            if (winsByDirection(newCardStats, neighborStats, direction)) {
+                moves[neighborIndex] = neighborMove.copy(playerId = newMove.playerId)
+            }
+        }
+
+        return moves
+    }
+
+    private fun winsByDirection(attacker: MoveCardDTO, defender: MoveCardDTO, direction: Direction): Boolean {
+        val attackerPower = when (direction) {
+            Direction.UP -> attacker.top
+            Direction.RIGHT -> attacker.right
+            Direction.DOWN -> attacker.bottom
+            Direction.LEFT -> attacker.left
+        }
+        val defenderPower = when (direction) {
+            Direction.UP -> defender.bottom
+            Direction.RIGHT -> defender.left
+            Direction.DOWN -> defender.top
+            Direction.LEFT -> defender.right
+        }
+        return attackerPower > defenderPower
+    }
+
+    private fun neighbor(position: Int, direction: Direction): Pair<Direction, Int>? {
+        val row = position / 3
+        val col = position % 3
+        return when (direction) {
+            Direction.UP -> if (row > 0) direction to (position - 3) else null
+            Direction.RIGHT -> if (col < 2) direction to (position + 1) else null
+            Direction.DOWN -> if (row < 2) direction to (position + 3) else null
+            Direction.LEFT -> if (col > 0) direction to (position - 1) else null
+        }
+    }
+
+    private enum class Direction {
+        UP, RIGHT, DOWN, LEFT
     }
 
     private fun getNextPlayer(match: Match, currentPlayerId: String): String {

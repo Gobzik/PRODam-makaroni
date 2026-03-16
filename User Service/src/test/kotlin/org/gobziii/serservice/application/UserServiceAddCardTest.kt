@@ -10,6 +10,7 @@ import org.gobziii.serservice.infrastructure.persistence.repository.CardOwnershi
 import org.gobziii.serservice.infrastructure.persistence.repository.DeckJpaRepository
 import org.gobziii.serservice.infrastructure.persistence.repository.PlayerFriendJpaRepository
 import org.gobziii.serservice.infrastructure.persistence.repository.PlayerProgressJpaRepository
+import org.gobziii.serservice.infrastructure.persistence.repository.RefreshTokenJpaRepository
 import org.gobziii.serservice.infrastructure.persistence.repository.UserJpaRepository
 import org.gobziii.serservice.infrastructure.service.CatalogClient
 import org.gobziii.serservice.infrastructure.service.MatchClient
@@ -34,6 +35,7 @@ class UserServiceAddCardTest {
         val cardsRepository = mock<CardOwnershipJpaRepository>()
         val progressRepository = mock<PlayerProgressJpaRepository>()
         val friendRepository = mock<PlayerFriendJpaRepository>()
+        val refreshTokenRepository = mock<RefreshTokenJpaRepository>()
         val catalogClient = mock<CatalogClient>()
         val matchClient = mock<MatchClient>()
         val auditService = mock<AuditService>()
@@ -53,6 +55,7 @@ class UserServiceAddCardTest {
             cardsRepository = cardsRepository,
             progressRepository = progressRepository,
             friendRepository = friendRepository,
+            refreshTokenRepository = refreshTokenRepository,
             catalogClient = catalogClient,
             matchClient = matchClient,
             auditService = auditService
@@ -70,6 +73,7 @@ class UserServiceAddCardTest {
         val cardsRepository = mock<CardOwnershipJpaRepository>()
         val progressRepository = mock<PlayerProgressJpaRepository>()
         val friendRepository = mock<PlayerFriendJpaRepository>()
+        val refreshTokenRepository = mock<RefreshTokenJpaRepository>()
         val catalogClient = mock<CatalogClient>()
         val matchClient = mock<MatchClient>()
         val auditService = mock<AuditService>()
@@ -91,6 +95,7 @@ class UserServiceAddCardTest {
             cardsRepository = cardsRepository,
             progressRepository = progressRepository,
             friendRepository = friendRepository,
+            refreshTokenRepository = refreshTokenRepository,
             catalogClient = catalogClient,
             matchClient = matchClient,
             auditService = auditService
@@ -108,6 +113,7 @@ class UserServiceAddCardTest {
         val cardsRepository = mock<CardOwnershipJpaRepository>()
         val progressRepository = mock<PlayerProgressJpaRepository>()
         val friendRepository = mock<PlayerFriendJpaRepository>()
+        val refreshTokenRepository = mock<RefreshTokenJpaRepository>()
         val catalogClient = mock<CatalogClient>()
         val matchClient = mock<MatchClient>()
         val auditService = mock<AuditService>()
@@ -124,6 +130,7 @@ class UserServiceAddCardTest {
             cardsRepository = cardsRepository,
             progressRepository = progressRepository,
             friendRepository = friendRepository,
+            refreshTokenRepository = refreshTokenRepository,
             catalogClient = catalogClient,
             matchClient = matchClient,
             auditService = auditService
