@@ -256,6 +256,18 @@ data class AddFriendRequest(
     val username: String
 )
 
+@Schema(description = "Входящая заявка в друзья")
+data class FriendRequestResponse(
+    @field:Schema(description = "Внутренний ID пользователя-инициатора (UUID)", example = "7dc8f5da-0e4f-4c80-8773-53de4ad2f8d2")
+    val requesterId: String,
+    @field:Schema(description = "Ник пользователя-инициатора", example = "alex")
+    val requesterUsername: String,
+    @field:Schema(description = "URL аватара", nullable = true, example = "https://cdn.example.com/avatar/alex.png")
+    val requesterAvatarUrl: String?,
+    @field:Schema(description = "Время создания заявки (UTC, ISO-8601)", example = "2026-03-16T15:22:00Z")
+    val requestedAt: Instant
+)
+
 @Schema(description = "Профиль друга")
 data class FriendProfileResponse(
     @field:Schema(description = "Стабильный numeric ID друга", example = "9900177")

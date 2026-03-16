@@ -52,13 +52,17 @@ class AuthService(
             throw ValidationException("Email is already registered")
         }
         validatePassword(rawPassword)
+        val displayName = request.displayName?.trim()?.ifBlank { null } ?: defaultDisplayName(email)
+        if (userRepository.existsByDisplayNameIgnoreCase(displayName)) {
+            throw ValidationException("Display name is already taken")
+        }
 
         val user = userRepository.save(
             UserEntity(
                 email = email,
                 passwordHash = passwordEncoder.encode(rawPassword!!) ?: throw ValidationException("Failed to encode password"),
                 status = UserStatus.ACTIVE,
-                displayName = request.displayName?.trim()?.ifBlank { null } ?: defaultDisplayName(email)
+                displayName = displayName
             )
         )
         provisionStarterData(user.id)

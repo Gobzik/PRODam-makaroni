@@ -4,10 +4,12 @@ import org.gobziii.serservice.domain.exception.NotFoundException
 import org.gobziii.serservice.domain.exception.ValidationException
 import org.gobziii.serservice.infrastructure.persistence.entity.CardOwnershipEntity
 import org.gobziii.serservice.infrastructure.persistence.entity.DeckEntity
+import org.gobziii.serservice.infrastructure.persistence.entity.FriendRequestEntity
 import org.gobziii.serservice.infrastructure.persistence.entity.MatchProgressSyncEntity
 import org.gobziii.serservice.infrastructure.persistence.entity.PlayerFriendEntity
 import org.gobziii.serservice.infrastructure.persistence.repository.CardOwnershipJpaRepository
 import org.gobziii.serservice.infrastructure.persistence.repository.DeckJpaRepository
+import org.gobziii.serservice.infrastructure.persistence.repository.FriendRequestJpaRepository
 import org.gobziii.serservice.infrastructure.persistence.repository.MatchProgressSyncJpaRepository
 import org.gobziii.serservice.infrastructure.persistence.repository.PlayerProgressJpaRepository
 import org.gobziii.serservice.infrastructure.persistence.repository.PlayerFriendJpaRepository
@@ -20,6 +22,7 @@ import org.gobziii.serservice.presentation.dto.AchievementResponse
 import org.gobziii.serservice.presentation.dto.AddUserCardResponse
 import org.gobziii.serservice.presentation.dto.FriendResponse
 import org.gobziii.serservice.presentation.dto.FriendProfileResponse
+import org.gobziii.serservice.presentation.dto.FriendRequestResponse
 import org.gobziii.serservice.presentation.dto.InternalMatchProgressSyncRequest
 import org.gobziii.serservice.presentation.dto.InternalFriendMatchContextResponse
 import org.gobziii.serservice.presentation.dto.PlayerCardResponse
@@ -48,6 +51,7 @@ class UserService(
     private val progressRepository: PlayerProgressJpaRepository,
     private val matchProgressSyncRepository: MatchProgressSyncJpaRepository,
     private val friendRepository: PlayerFriendJpaRepository,
+    private val friendRequestRepository: FriendRequestJpaRepository,
     private val refreshTokenRepository: RefreshTokenJpaRepository,
     private val catalogClient: CatalogClient,
     private val matchClient: MatchClient,
@@ -66,7 +70,13 @@ class UserService(
 
     fun updateProfile(userId: String, requestId: String, request: UpdateProfileRequest): ProfileResponse {
         val user = userRepository.findById(userId).orElseThrow { NotFoundException("User not found") }
-        request.displayName?.let { user.displayName = it }
+        request.displayName?.let {
+            val normalizedDisplayName = it.trim()
+            if (userRepository.existsByDisplayNameIgnoreCaseAndIdNot(normalizedDisplayName, userId)) {
+                throw ValidationException("Display name is already taken")
+            }
+            user.displayName = normalizedDisplayName
+        }
         request.avatarUrl?.let { user.avatarUrl = it }
         userRepository.save(user)
 
@@ -357,24 +367,88 @@ class UserService(
         }
     }
 
-    fun addFriend(playerId: String, username: String): FriendResponse {
+    fun addFriend(playerId: String, username: String): FriendRequestResponse {
         val user = userRepository.findById(playerId).orElseThrow { NotFoundException("User not found") }
-        val target = userRepository.findFirstByDisplayNameIgnoreCase(username)
+        val normalizedUsername = username.trim()
+        val target = userRepository.findFirstByDisplayNameIgnoreCase(normalizedUsername)
             .orElseThrow { NotFoundException("Friend not found") }
 
         if (target.id == user.id) {
             throw ValidationException("Cannot add yourself as friend")
         }
-        if (!friendRepository.existsByPlayerIdAndFriendId(playerId, target.id)) {
-            friendRepository.save(PlayerFriendEntity(playerId = playerId, friendId = target.id))
+        if (friendRepository.existsByPlayerIdAndFriendId(playerId, target.id)) {
+            throw ValidationException("Target player is already in your friends list")
+        }
+        if (friendRequestRepository.existsByRequesterIdAndRecipientId(target.id, playerId)) {
+            throw ValidationException("Incoming friend request already exists. Accept it from requests list")
+        }
+        if (friendRequestRepository.existsByRequesterIdAndRecipientId(playerId, target.id)) {
+            throw ValidationException("Friend request already sent")
         }
 
+        val request = friendRequestRepository.save(
+            FriendRequestEntity(
+                requesterId = playerId,
+                recipientId = target.id
+            )
+        )
+
+        return FriendRequestResponse(
+            requesterId = user.id,
+            requesterUsername = user.displayName,
+            requesterAvatarUrl = user.avatarUrl,
+            requestedAt = request.createdAt
+        )
+    }
+
+    fun getIncomingFriendRequests(playerId: String): List<FriendRequestResponse> {
+        userRepository.findById(playerId).orElseThrow { NotFoundException("User not found") }
+
+        val requests = friendRequestRepository.findByRecipientId(playerId)
+            .sortedByDescending { it.createdAt }
+        if (requests.isEmpty()) {
+            return emptyList()
+        }
+
+        val requestersById = userRepository.findByIdIn(requests.map { it.requesterId }).associateBy { it.id }
+        return requests.mapNotNull { request ->
+            val requester = requestersById[request.requesterId] ?: return@mapNotNull null
+            FriendRequestResponse(
+                requesterId = requester.id,
+                requesterUsername = requester.displayName,
+                requesterAvatarUrl = requester.avatarUrl,
+                requestedAt = request.createdAt
+            )
+        }
+    }
+
+    fun acceptFriendRequest(playerId: String, requesterId: String): FriendResponse {
+        userRepository.findById(playerId).orElseThrow { NotFoundException("User not found") }
+        val requester = userRepository.findById(requesterId).orElseThrow { NotFoundException("Friend not found") }
+
+        if (playerId == requesterId) {
+            throw ValidationException("Cannot accept your own friend request")
+        }
+        if (!friendRequestRepository.existsByRequesterIdAndRecipientId(requesterId, playerId)) {
+            throw NotFoundException("Friend request not found")
+        }
+
+        if (!friendRepository.existsByPlayerIdAndFriendId(playerId, requesterId)) {
+            friendRepository.save(PlayerFriendEntity(playerId = playerId, friendId = requesterId))
+        }
+        if (!friendRepository.existsByPlayerIdAndFriendId(requesterId, playerId)) {
+            friendRepository.save(PlayerFriendEntity(playerId = requesterId, friendId = playerId))
+        }
+
+        friendRequestRepository.deleteByRequesterIdAndRecipientId(requesterId, playerId)
+        friendRequestRepository.deleteByRequesterIdAndRecipientId(playerId, requesterId)
+
         return FriendResponse(
-            id = stableNumericId(target.id),
-            userId = target.id,
-            username = target.displayName,
-            avatarUrl = target.avatarUrl,
-            status = resolveFriendStatus(target.id, target.lastLoginAt)
+            id = stableNumericId(requester.id),
+            userId = requester.id,
+            username = requester.displayName,
+            avatarUrl = requester.avatarUrl,
+            status = resolveFriendStatus(requester.id, requester.lastLoginAt)
         )
     }
 
@@ -424,6 +498,7 @@ class UserService(
             ?.friendId
             ?: throw NotFoundException("Friend not found")
         friendRepository.deleteByPlayerIdAndFriendId(playerId, friendId)
+        friendRepository.deleteByPlayerIdAndFriendId(friendId, playerId)
     }
 
     fun deleteCurrentUser(userId: String, requestId: String) {
@@ -432,6 +507,7 @@ class UserService(
         auditService.write(userId, requestId, "ACCOUNT_DELETED", mapOf("userId" to userId))
 
         friendRepository.deleteByPlayerIdOrFriendId(userId, userId)
+        friendRequestRepository.deleteByRequesterIdOrRecipientId(userId, userId)
         deckRepository.deleteByUserId(userId)
         cardsRepository.deleteByUserId(userId)
         refreshTokenRepository.deleteByUserId(userId)

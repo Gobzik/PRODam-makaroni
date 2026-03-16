@@ -57,6 +57,9 @@ class GlobalExceptionHandler {
                 rawMessage.contains("users_email_key", ignoreCase = true) ||
                 (rawMessage.contains("email", ignoreCase = true) && rawMessage.contains("duplicate", ignoreCase = true)) ->
                 "Email is already registered"
+            rawMessage.contains("uq_users_display_name_ci", ignoreCase = true) ||
+                (rawMessage.contains("display_name", ignoreCase = true) && rawMessage.contains("duplicate", ignoreCase = true)) ->
+                "Display name is already taken"
             else -> "Request violates data constraints"
         }
         return error(HttpStatus.BAD_REQUEST, message)

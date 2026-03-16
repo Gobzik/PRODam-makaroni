@@ -19,6 +19,7 @@ import org.gobziii.serservice.presentation.dto.DeckResponse
 import org.gobziii.serservice.presentation.dto.ErrorResponse
 import org.gobziii.serservice.presentation.dto.AddFriendRequest
 import org.gobziii.serservice.presentation.dto.FriendResponse
+import org.gobziii.serservice.presentation.dto.FriendRequestResponse
 import org.gobziii.serservice.presentation.dto.FriendProfileResponse
 import org.gobziii.serservice.presentation.dto.InternalFriendMatchContextRequest
 import org.gobziii.serservice.presentation.dto.InternalFriendMatchContextResponse
@@ -284,12 +285,29 @@ class UserController(
     }
 
     @PostMapping("/players/me/friends")
-    @Operation(tags = ["Social"], summary = "Добавить друга", description = "Добавляет друга по username для текущего игрока")
+    @Operation(tags = ["Social"], summary = "Отправить заявку в друзья", description = "Создает заявку в друзья по username для текущего игрока")
     fun addFriend(
         @Parameter(hidden = true) @RequestAttribute("userId") userId: String,
         @Valid @RequestBody request: AddFriendRequest
-    ): ResponseEntity<FriendResponse> {
+    ): ResponseEntity<FriendRequestResponse> {
         return ResponseEntity.ok(userService.addFriend(userId, request.username))
+    }
+
+    @GetMapping("/players/me/friend-requests/incoming")
+    @Operation(tags = ["Social"], summary = "Посмотреть входящие заявки", description = "Возвращает список входящих заявок в друзья для текущего игрока")
+    fun getIncomingFriendRequests(
+        @Parameter(hidden = true) @RequestAttribute("userId") userId: String
+    ): ResponseEntity<List<FriendRequestResponse>> {
+        return ResponseEntity.ok(userService.getIncomingFriendRequests(userId))
+    }
+
+    @PostMapping("/players/me/friend-requests/{requesterId}/accept")
+    @Operation(tags = ["Social"], summary = "Принять заявку в друзья", description = "Подтверждает входящую заявку в друзья от requesterId")
+    fun acceptFriendRequest(
+        @PathVariable requesterId: String,
+        @Parameter(hidden = true) @RequestAttribute("userId") userId: String
+    ): ResponseEntity<FriendResponse> {
+        return ResponseEntity.ok(userService.acceptFriendRequest(userId, requesterId))
     }
 
     @DeleteMapping("/players/me/friends/{friendId}")

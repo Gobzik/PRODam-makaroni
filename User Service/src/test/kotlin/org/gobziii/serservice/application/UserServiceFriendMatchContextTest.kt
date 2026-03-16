@@ -9,6 +9,7 @@ import org.gobziii.serservice.infrastructure.persistence.entity.PlayerProgressEn
 import org.gobziii.serservice.infrastructure.persistence.entity.UserEntity
 import org.gobziii.serservice.infrastructure.persistence.repository.CardOwnershipJpaRepository
 import org.gobziii.serservice.infrastructure.persistence.repository.DeckJpaRepository
+import org.gobziii.serservice.infrastructure.persistence.repository.FriendRequestJpaRepository
 import org.gobziii.serservice.infrastructure.persistence.repository.MatchProgressSyncJpaRepository
 import org.gobziii.serservice.infrastructure.persistence.repository.PlayerFriendJpaRepository
 import org.gobziii.serservice.infrastructure.persistence.repository.PlayerProgressJpaRepository
@@ -34,6 +35,7 @@ class UserServiceFriendMatchContextTest {
         val progressRepository = mock<PlayerProgressJpaRepository>()
         val matchProgressSyncRepository = mock<MatchProgressSyncJpaRepository>()
         val friendRepository = mock<PlayerFriendJpaRepository>()
+        val friendRequestRepository = mock<FriendRequestJpaRepository>()
         val refreshTokenRepository = mock<RefreshTokenJpaRepository>()
         val catalogClient = mock<CatalogClient>()
         val matchClient = mock<MatchClient>()
@@ -82,6 +84,7 @@ class UserServiceFriendMatchContextTest {
             progressRepository = progressRepository,
             matchProgressSyncRepository = matchProgressSyncRepository,
             friendRepository = friendRepository,
+            friendRequestRepository = friendRequestRepository,
             refreshTokenRepository = refreshTokenRepository,
             catalogClient = catalogClient,
             matchClient = matchClient,
