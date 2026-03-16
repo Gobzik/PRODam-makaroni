@@ -42,7 +42,7 @@ class AuthService(
     private val catalogClient: CatalogClient
 ) {
     companion object {
-        private val DEFAULT_STARTER_CARDS = listOf("yandex", "wb", "avito", "kinopoisk", "lada")
+        private val DEFAULT_STARTER_CARDS = listOf("CARD_001", "CARD_002", "CARD_003", "CARD_004", "CARD_005")
     }
 
     fun register(request: RegisterRequest, requestId: String): TokenResponse {

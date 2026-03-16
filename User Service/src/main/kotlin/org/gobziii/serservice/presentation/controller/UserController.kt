@@ -10,6 +10,8 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse
 import io.swagger.v3.oas.annotations.responses.ApiResponses
 import io.swagger.v3.oas.annotations.security.SecurityRequirement
 import org.gobziii.serservice.application.service.UserService
+import org.gobziii.serservice.config.AuthProperties
+import org.gobziii.serservice.domain.exception.UnauthorizedException
 import org.gobziii.serservice.presentation.dto.UserCardCatalogResponse
 import org.gobziii.serservice.presentation.dto.AddUserCardRequest
 import org.gobziii.serservice.presentation.dto.AddUserCardResponse
@@ -17,6 +19,7 @@ import org.gobziii.serservice.presentation.dto.DeckResponse
 import org.gobziii.serservice.presentation.dto.ErrorResponse
 import org.gobziii.serservice.presentation.dto.AddFriendRequest
 import org.gobziii.serservice.presentation.dto.FriendResponse
+import org.gobziii.serservice.presentation.dto.InternalMatchProgressSyncRequest
 import org.gobziii.serservice.presentation.dto.ProgressResponse
 import org.gobziii.serservice.presentation.dto.UpsertDeckRequest
 import org.springframework.http.ResponseEntity
@@ -27,7 +30,8 @@ import java.util.UUID
 @RequestMapping("/api/v1")
 @SecurityRequirement(name = "bearerAuth")
 class UserController(
-    private val userService: UserService
+    private val userService: UserService,
+    private val authProperties: AuthProperties
 ) {
 
     @DeleteMapping("/users/me")
@@ -108,6 +112,23 @@ class UserController(
     )
     fun getProgress(@Parameter(hidden = true) @RequestAttribute("userId") userId: String): ResponseEntity<ProgressResponse> {
         return ResponseEntity.ok(userService.getProgress(userId))
+    }
+
+    @PostMapping("/internal/progress/match-result")
+    @Operation(
+        tags = ["Internal"],
+        summary = "Синхронизировать прогресс после матча",
+        description = "Внутренний endpoint для Match Service"
+    )
+    fun syncProgressAfterMatch(
+        @RequestHeader(name = "X-Internal-Token", required = false) internalToken: String?,
+        @Valid @RequestBody request: InternalMatchProgressSyncRequest
+    ): ResponseEntity<Void> {
+        if (internalToken != authProperties.internalAuditToken) {
+            throw UnauthorizedException("Invalid internal token")
+        }
+        userService.applyMatchProgressSync(request)
+        return ResponseEntity.noContent().build()
     }
 
     @GetMapping("/decks")

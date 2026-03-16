@@ -1,6 +1,7 @@
 package org.gobziii.serservice.presentation.dto
 
 import jakarta.validation.constraints.NotBlank
+import jakarta.validation.constraints.Min
 import jakarta.validation.constraints.Size
 import io.swagger.v3.oas.annotations.media.Schema
 import org.gobziii.serservice.domain.model.UserStatus
@@ -251,5 +252,25 @@ data class AddFriendRequest(
     @field:Size(max = 64)
     @field:Schema(description = "Username друга", example = "alex")
     val username: String
+)
+
+@Schema(description = "Внутренний запрос на синхронизацию прогресса после матча")
+data class InternalMatchProgressSyncRequest(
+    @field:NotBlank
+    @field:Schema(description = "ID матча", example = "match_123")
+    val matchId: String,
+    @field:NotBlank
+    @field:Schema(description = "ID игрока", example = "7dc8f5da-0e4f-4c80-8773-53de4ad2f8d2")
+    val playerId: String,
+    @field:Schema(description = "Новый рейтинг после матча", example = "1025")
+    val newRating: Int,
+    @field:Schema(description = "Заработанные монеты", example = "100")
+    val coinsEarned: Int,
+    @field:Min(0)
+    @field:Schema(description = "Прирост побед за матч (0 или 1)", example = "1")
+    val winsDelta: Int,
+    @field:Min(0)
+    @field:Schema(description = "Прирост поражений за матч (0 или 1)", example = "0")
+    val lossesDelta: Int
 )
 

@@ -62,4 +62,4 @@ users:
     access-ttl-seconds: 900
     refresh-ttl-seconds: 604800
     password-min-length: 8
-    internal-audit-token: "local-internal-token"
+    internal-audit-token: ${USERS_INTERNAL_TOKEN:local-internal-token}

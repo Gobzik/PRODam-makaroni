@@ -37,6 +37,21 @@ class MatchDeckResolverService(
                 throw MatchmakingException("Active deck must contain unique cards")
             }
 
+            val cardsType = object : ParameterizedTypeReference<List<UserOwnedCardResponse>>() {}
+            val unlockedCardIds = client.get()
+                .uri("/api/v1/cards")
+                .header("Authorization", authorizationHeader)
+                .retrieve()
+                .body(cardsType)
+                .orEmpty()
+                .map { it.id }
+                .toSet()
+
+            val lockedCardsInDeck = deck.cardIds.filter { it !in unlockedCardIds }
+            if (lockedCardsInDeck.isNotEmpty()) {
+                throw MatchmakingException("Active deck contains locked cards: $lockedCardsInDeck")
+            }
+
             val progress = client.get()
                 .uri("/api/v1/progress")
                 .header("Authorization", authorizationHeader)
@@ -75,6 +90,10 @@ data class UserDeckResponse(
 
 data class UserProgressResponse(
     val rating: Int
+)
+
+data class UserOwnedCardResponse(
+    val id: String
 )
 
 data class ResolvedMatchmakingContext(

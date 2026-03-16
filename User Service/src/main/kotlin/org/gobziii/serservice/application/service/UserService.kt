@@ -4,9 +4,11 @@ import org.gobziii.serservice.domain.exception.NotFoundException
 import org.gobziii.serservice.domain.exception.ValidationException
 import org.gobziii.serservice.infrastructure.persistence.entity.CardOwnershipEntity
 import org.gobziii.serservice.infrastructure.persistence.entity.DeckEntity
+import org.gobziii.serservice.infrastructure.persistence.entity.MatchProgressSyncEntity
 import org.gobziii.serservice.infrastructure.persistence.entity.PlayerFriendEntity
 import org.gobziii.serservice.infrastructure.persistence.repository.CardOwnershipJpaRepository
 import org.gobziii.serservice.infrastructure.persistence.repository.DeckJpaRepository
+import org.gobziii.serservice.infrastructure.persistence.repository.MatchProgressSyncJpaRepository
 import org.gobziii.serservice.infrastructure.persistence.repository.PlayerProgressJpaRepository
 import org.gobziii.serservice.infrastructure.persistence.repository.PlayerFriendJpaRepository
 import org.gobziii.serservice.infrastructure.persistence.repository.RefreshTokenJpaRepository
@@ -17,6 +19,7 @@ import org.gobziii.serservice.infrastructure.service.MatchClient
 import org.gobziii.serservice.presentation.dto.AchievementResponse
 import org.gobziii.serservice.presentation.dto.AddUserCardResponse
 import org.gobziii.serservice.presentation.dto.FriendResponse
+import org.gobziii.serservice.presentation.dto.InternalMatchProgressSyncRequest
 import org.gobziii.serservice.presentation.dto.PlayerCardResponse
 import org.gobziii.serservice.presentation.dto.PlayerDeckResponse
 import org.gobziii.serservice.presentation.dto.PlayerProfileResponse
@@ -41,12 +44,19 @@ class UserService(
     private val deckRepository: DeckJpaRepository,
     private val cardsRepository: CardOwnershipJpaRepository,
     private val progressRepository: PlayerProgressJpaRepository,
+    private val matchProgressSyncRepository: MatchProgressSyncJpaRepository,
     private val friendRepository: PlayerFriendJpaRepository,
     private val refreshTokenRepository: RefreshTokenJpaRepository,
     private val catalogClient: CatalogClient,
     private val matchClient: MatchClient,
     private val auditService: AuditService
 ) {
+    companion object {
+        private const val WIN_EXPERIENCE = 50
+        private const val DRAW_EXPERIENCE = 20
+        private const val LOSS_EXPERIENCE = 10
+    }
+
     fun getProfile(userId: String): ProfileResponse {
         val user = userRepository.findById(userId).orElseThrow { NotFoundException("User not found") }
         return ProfileResponse(user.id, user.email, user.displayName, user.avatarUrl, user.status)
@@ -136,6 +146,52 @@ class UserService(
             level = progress.level,
             experience = progress.experience,
             updatedAt = progress.updatedAt
+        )
+    }
+
+    fun applyMatchProgressSync(request: InternalMatchProgressSyncRequest) {
+        val syncId = "${request.matchId}:${request.playerId}"
+        if (matchProgressSyncRepository.existsById(syncId)) {
+            return
+        }
+
+        userRepository.findById(request.playerId).orElseThrow { NotFoundException("User not found") }
+        val progress = progressRepository.findById(request.playerId)
+            .orElseThrow { NotFoundException("Progress not found") }
+
+        val winsDelta = request.winsDelta.coerceAtLeast(0)
+        val lossesDelta = request.lossesDelta.coerceAtLeast(0)
+        val isDraw = winsDelta == 0 && lossesDelta == 0
+
+        progress.rating = request.newRating.coerceAtLeast(0)
+        progress.coins = (progress.coins + request.coinsEarned).coerceAtLeast(0)
+        progress.matchesPlayed += 1
+        progress.wins += winsDelta
+        progress.losses += lossesDelta
+        progress.currentStreak = when {
+            winsDelta > 0 -> progress.currentStreak + 1
+            lossesDelta > 0 -> 0
+            else -> progress.currentStreak
+        }
+
+        val experienceGain = when {
+            winsDelta > 0 -> WIN_EXPERIENCE
+            isDraw -> DRAW_EXPERIENCE
+            else -> LOSS_EXPERIENCE
+        }
+        progress.experience += experienceGain
+        while (progress.experience >= progress.level * 100) {
+            progress.experience -= progress.level * 100
+            progress.level += 1
+        }
+
+        progressRepository.save(progress)
+        matchProgressSyncRepository.save(
+            MatchProgressSyncEntity(
+                id = syncId,
+                matchId = request.matchId,
+                playerId = request.playerId
+            )
         )
     }
 

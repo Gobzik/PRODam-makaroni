@@ -9,6 +9,8 @@ import org.gobziii.matchservice.infrastructure.persistence.entity.MatchResultRew
 import org.gobziii.matchservice.infrastructure.persistence.entity.PlayerRatingEntity
 import org.gobziii.matchservice.infrastructure.persistence.repository.MatchResultRewardRepository
 import org.gobziii.matchservice.infrastructure.persistence.repository.PlayerRatingRepository
+import org.gobziii.matchservice.infrastructure.service.UserProgressSyncClient
+import org.gobziii.matchservice.infrastructure.service.UserProgressSyncRequest
 import org.gobziii.matchservice.presentation.dto.PersistMatchResultResponseDTO
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -16,7 +18,8 @@ import org.springframework.transaction.annotation.Transactional
 @Service
 class MatchResultPersistenceService(
     private val playerRatingRepository: PlayerRatingRepository,
-    private val matchResultRewardRepository: MatchResultRewardRepository
+    private val matchResultRewardRepository: MatchResultRewardRepository,
+    private val userProgressSyncClient: UserProgressSyncClient
 ) {
 
     @Transactional
@@ -43,6 +46,16 @@ class MatchResultPersistenceService(
 
         val existing = matchResultRewardRepository.findByMatchIdAndPlayerId(match.id, playerId)
         if (existing != null) {
+            userProgressSyncClient.syncMatchResult(
+                UserProgressSyncRequest(
+                    matchId = match.id,
+                    playerId = playerId,
+                    newRating = existing.newRating,
+                    coinsEarned = existing.coinsEarned,
+                    winsDelta = winsDeltaByRatingChange(existing.ratingChange),
+                    lossesDelta = lossesDeltaByRatingChange(existing.ratingChange)
+                )
+            )
             return PersistMatchResultResponseDTO(
                 newRating = existing.newRating,
                 coinsEarned = existing.coinsEarned,
@@ -96,6 +109,17 @@ class MatchResultPersistenceService(
             )
         )
 
+        userProgressSyncClient.syncMatchResult(
+            UserProgressSyncRequest(
+                matchId = match.id,
+                playerId = playerId,
+                newRating = reward.newRating,
+                coinsEarned = reward.coinsEarned,
+                winsDelta = if (isWinner) 1 else 0,
+                lossesDelta = if (match.result != MatchResult.DRAW && !isWinner) 1 else 0
+            )
+        )
+
         return PersistMatchResultResponseDTO(
             newRating = reward.newRating,
             coinsEarned = reward.coinsEarned,
@@ -103,6 +127,14 @@ class MatchResultPersistenceService(
             newWins = reward.newWins,
             newLosses = reward.newLosses
         )
+    }
+
+    private fun winsDeltaByRatingChange(ratingChange: Int): Int {
+        return if (ratingChange > 5) 1 else 0
+    }
+
+    private fun lossesDeltaByRatingChange(ratingChange: Int): Int {
+        return if (ratingChange < 0) 1 else 0
     }
 }
 
