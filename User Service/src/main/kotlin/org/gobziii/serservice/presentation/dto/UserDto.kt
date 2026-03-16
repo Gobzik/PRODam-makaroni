@@ -236,8 +236,6 @@ data class AchievementResponse(
 
 @Schema(description = "Друг игрока")
 data class FriendResponse(
-    @field:Schema(description = "Стабильный numeric ID друга", example = "9900177")
-    val id: Long,
     @field:Schema(description = "Внутренний ID пользователя (UUID)", example = "7dc8f5da-0e4f-4c80-8773-53de4ad2f8d2")
     val userId: String,
     @field:Schema(description = "Ник друга", example = "alex")

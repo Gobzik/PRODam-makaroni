@@ -331,6 +331,51 @@ class MatchServiceLogicTest {
         assertTrue(queue.removedPlayers.isEmpty())
     }
 
+    @Test
+    fun `findMatch normalizes requested modifiers for bot match`() {
+        val repo = FakeMatchRepository()
+        val botMatchService = FakeBotMatchService(repo)
+        val service = MatchService(repo, FakeMatchmakingQueue(), NoopPublisher(), botMatchService, cardStatsProvider)
+
+        val matchId = service.findMatch(
+            MatchmakingRequest(
+                playerId = "p1",
+                deckId = "d1",
+                deckCards = listOf("a", "b", "c", "d", "e"),
+                mmr = 1000,
+                gameMode = org.gobziii.matchservice.domain.model.MatchGameMode.BOT,
+                requestedModifiers = listOf("combo", " plus ")
+            )
+        )
+
+        val createdMatch = repo.findById(matchId)!!
+        assertEquals(listOf("COMBO", "PLUS"), createdMatch.modifiers)
+    }
+
+    @Test
+    fun `findMatch rejects unknown requested modifiers`() {
+        val service = MatchService(
+            FakeMatchRepository(),
+            FakeMatchmakingQueue(),
+            NoopPublisher(),
+            FakeBotMatchService(),
+            cardStatsProvider
+        )
+
+        assertThrows(MatchmakingException::class.java) {
+            service.findMatch(
+                MatchmakingRequest(
+                    playerId = "p1",
+                    deckId = "d1",
+                    deckCards = listOf("a", "b", "c", "d", "e"),
+                    mmr = 1000,
+                    gameMode = org.gobziii.matchservice.domain.model.MatchGameMode.BOT,
+                    requestedModifiers = listOf("not-a-modifier")
+                )
+            )
+        }
+    }
+
     // ─── Capture direction tests ──────────────────────────────────────────────
 
     /**
@@ -651,7 +696,11 @@ private class FakeBotMatchService(
 ) : BotMatchService(FakeMatchRepository(), NoopPublisher(), TripleTriadBotClient("http://localhost:65535")) {
     val createdForPlayers = mutableListOf<String>()
 
-    override fun createBotMatch(request: MatchmakingRequest, modifiers: List<String>): String {
+    override fun createBotMatch(
+        request: MatchmakingRequest,
+        modifiers: List<String>,
+        boardElements: Map<Int, String>
+    ): String {
         createdForPlayers.add(request.playerId)
         val matchId = "bot-${request.playerId}"
         repository?.save(
@@ -662,6 +711,7 @@ private class FakeBotMatchService(
                 player1Deck = request.deckCards,
                 player2Deck = listOf("f", "g", "h", "i", "j"),
                 modifiers = modifiers,
+                boardElements = boardElements,
                 status = MatchStatus.STARTED,
                 currentTurn = firstTurnPlayerId,
                 startedAt = Instant.now(),

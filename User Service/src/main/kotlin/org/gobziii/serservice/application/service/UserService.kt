@@ -358,7 +358,6 @@ class UserService(
         return links.mapNotNull { link ->
             val friend = friendsById[link.friendId] ?: return@mapNotNull null
             FriendResponse(
-                id = stableNumericId(friend.id),
                 userId = friend.id,
                 username = friend.displayName,
                 avatarUrl = friend.avatarUrl,
@@ -444,7 +443,6 @@ class UserService(
         friendRequestRepository.deleteByRequesterIdAndRecipientId(playerId, requesterId)
 
         return FriendResponse(
-            id = stableNumericId(requester.id),
             userId = requester.id,
             username = requester.displayName,
             avatarUrl = requester.avatarUrl,

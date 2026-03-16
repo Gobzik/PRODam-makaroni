@@ -1,5 +1,6 @@
 package org.gobziii.matchservice.application.service
 
+import org.gobziii.matchservice.domain.exception.MatchmakingException
 import org.springframework.stereotype.Service
 import kotlin.random.Random
 
@@ -40,8 +41,22 @@ class MatchModifiersService {
     }
 
     /**
-     * Возвращает только допустимые модификаторы из переданного списка.
+     * Нормализует модификаторы и валидирует их.
+     * Пример: ["combo", " plus "] -> ["COMBO", "PLUS"].
      */
-    fun validateModifiers(requested: List<String>): List<String> =
-        requested.filter { it in VALID_MODIFIERS }.distinct()
+    fun validateModifiers(requested: List<String>): List<String> {
+        val normalized = requested
+            .map { it.trim().uppercase() }
+            .filter { it.isNotBlank() }
+            .distinct()
+
+        val invalid = normalized.filter { it !in VALID_MODIFIERS }
+        if (invalid.isNotEmpty()) {
+            throw MatchmakingException(
+                "Invalid modifiers: ${invalid.joinToString(", ")}. Allowed: ${VALID_MODIFIERS.joinToString(", ")}" 
+            )
+        }
+
+        return normalized
+    }
 }
