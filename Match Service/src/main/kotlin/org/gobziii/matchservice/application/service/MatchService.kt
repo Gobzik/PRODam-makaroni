@@ -37,6 +37,7 @@ class MatchService(
         private const val BOARD_SIZE = 9
         private const val TURN_TIMEOUT_SECONDS = 180L
         private const val BOT_WAIT_TIMEOUT_SECONDS = 30L
+        private val BOT_POSITION_PRIORITY = listOf(4, 0, 2, 6, 8, 1, 3, 5, 7)
     }
 
     private val logger = LoggerFactory.getLogger(javaClass)
@@ -74,6 +75,16 @@ class MatchService(
         move: Move
     ): Match {
         logger.debug("Player {} making move in match {}", move.playerId, matchId)
+
+        val savedMatch = applyMove(matchId, move)
+        return processBotTurnsIfNeeded(matchId, savedMatch)
+    }
+
+    private fun applyMove(
+        matchId: String,
+        move: Move
+    ): Match {
+        logger.debug("Applying move {} for player {} in match {}", move.moveId, move.playerId, matchId)
 
         val match = matchRepository.findById(matchId)
             ?: throw MatchNotFoundException(matchId)
@@ -320,6 +331,7 @@ class MatchService(
             }
 
             val matchId = botMatchService.createBotMatch(request)
+            processBotTurnsIfNeeded(matchId)
             logger.info("Player {} waited too long, created bot match {}", request.playerId, matchId)
         }
     }
@@ -435,6 +447,67 @@ class MatchService(
         }
     }
 
+    private fun processBotTurnsIfNeeded(matchId: String, initialMatch: Match? = null): Match {
+        var currentMatch = initialMatch ?: matchRepository.findById(matchId)
+            ?: throw MatchNotFoundException(matchId)
+
+        while (shouldBotMove(currentMatch)) {
+            val botMove = buildBotMove(currentMatch) ?: break
+            currentMatch = applyMove(matchId, botMove)
+        }
+
+        return currentMatch
+    }
+
+    private fun shouldBotMove(match: Match): Boolean {
+        return match.player2Id == BotMatchService.BOT_PLAYER_ID &&
+            match.currentTurn == BotMatchService.BOT_PLAYER_ID &&
+            (match.status == MatchStatus.STARTED || match.status == MatchStatus.IN_PROGRESS)
+    }
+
+    private fun buildBotMove(match: Match): Move? {
+        botMatchService.requestBotMove(match, cardStatsProvider)?.let { remoteMove ->
+            return remoteMove
+        }
+
+        val botDeck = match.player2Deck.orEmpty()
+        if (botDeck.isEmpty()) {
+            logger.warn("Bot match {} has no bot deck, skipping bot turn", match.id)
+            return null
+        }
+
+        val occupiedPositions = match.moves.map { it.position }.toSet()
+        val freePosition = BOT_POSITION_PRIORITY.firstOrNull { it !in occupiedPositions }
+        if (freePosition == null) {
+            logger.debug("Bot match {} has no free positions left", match.id)
+            return null
+        }
+
+        val usedBotCards = match.moves
+            .filter { it.playerId == BotMatchService.BOT_PLAYER_ID }
+            .map { it.cardId }
+            .toSet()
+
+        val availableBotCards = botDeck.filterNot { it in usedBotCards }
+        if (availableBotCards.isEmpty()) {
+            logger.warn("Bot match {} has no available cards left for BOT_AI", match.id)
+            return null
+        }
+
+        val statsByCardId = cardStatsProvider.resolveAll(availableBotCards)
+        val selectedCardId = availableBotCards.maxByOrNull { cardId ->
+            statsByCardId[cardId]?.let { it.top + it.right + it.bottom + it.left } ?: Int.MIN_VALUE
+        } ?: availableBotCards.first()
+
+        logger.debug("BOT_AI makes move in match {} with card {} at position {}", match.id, selectedCardId, freePosition)
+
+        return Move(
+            playerId = BotMatchService.BOT_PLAYER_ID,
+            cardId = selectedCardId,
+            position = freePosition
+        )
+    }
+
     private fun isMatchFinished(match: Match): Boolean {
         // Base Triple Triad board is 3x3, so match ends when all 9 cells are occupied.
         return match.moves.size >= BOARD_SIZE
@@ -450,4 +523,5 @@ class MatchService(
             else -> MatchResult.DRAW
         }
     }
+
 }

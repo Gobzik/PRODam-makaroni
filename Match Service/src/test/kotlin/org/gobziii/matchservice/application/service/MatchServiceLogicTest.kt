@@ -186,7 +186,7 @@ class MatchServiceLogicTest {
     fun `queued player older than 30 seconds gets bot match`() {
         val repo = FakeMatchRepository()
         val queue = FakeMatchmakingQueue()
-        val botMatchService = FakeBotMatchService()
+        val botMatchService = FakeBotMatchService(repo)
         val service = MatchService(repo, queue, NoopPublisher(), botMatchService, cardStatsProvider)
 
         queue.queuedBefore = listOf(
@@ -253,6 +253,59 @@ class MatchServiceLogicTest {
 
         val captured = updated.moves.first { it.position == 1 }
         assertEquals("p1", captured.playerId)
+    }
+
+    @Test
+    fun `bot immediately responds after human move in pve match`() {
+        val repo = FakeMatchRepository()
+        val service = MatchService(repo, FakeMatchmakingQueue(), NoopPublisher(), FakeBotMatchService(), cardStatsProvider)
+
+        repo.save(
+            Match(
+                id = "pve-response",
+                player1Id = "p1",
+                player2Id = BotMatchService.BOT_PLAYER_ID,
+                player1Deck = listOf("a", "b", "c", "d", "e"),
+                player2Deck = listOf("f", "g", "h", "i", "j"),
+                status = MatchStatus.STARTED,
+                currentTurn = "p1",
+                startedAt = Instant.now()
+            )
+        )
+
+        val updated = service.makeMove(
+            "pve-response",
+            Move(playerId = "p1", cardId = "a", position = 0)
+        )
+
+        assertEquals(2, updated.moves.size)
+        assertEquals("p1", updated.currentTurn)
+        assertTrue(updated.moves.any { it.playerId == BotMatchService.BOT_PLAYER_ID }, "BOT_AI должен ответить своим ходом")
+    }
+
+    @Test
+    fun `queued player gets bot opening move when pve match starts with bot turn`() {
+        val repo = FakeMatchRepository()
+        val queue = FakeMatchmakingQueue()
+        val botMatchService = FakeBotMatchService(repo, firstTurnPlayerId = BotMatchService.BOT_PLAYER_ID)
+        val service = MatchService(repo, queue, NoopPublisher(), botMatchService, cardStatsProvider)
+
+        queue.queuedBefore = listOf(
+            MatchmakingRequest(
+                playerId = "p1",
+                deckId = "d1",
+                deckCards = listOf("a", "b", "c", "d", "e"),
+                mmr = 1000,
+                timestamp = Instant.now().minusSeconds(31)
+            )
+        )
+
+        service.processLongWaitingPlayersForBot()
+
+        val createdMatch = repo.findById("bot-p1")!!
+        assertEquals(1, createdMatch.moves.size)
+        assertEquals(BotMatchService.BOT_PLAYER_ID, createdMatch.moves.single().playerId)
+        assertEquals("p1", createdMatch.currentTurn)
     }
 
     // ─── Capture direction tests ──────────────────────────────────────────────
@@ -569,13 +622,32 @@ private class NoopPublisher : MessagePublisher {
     override fun publishError(playerId: String, error: String) = Unit
 }
 
-private class FakeBotMatchService : BotMatchService(FakeMatchRepository(), NoopPublisher(), TripleTriadBotClient("http://localhost:65535")) {
+private class FakeBotMatchService(
+    private val repository: MatchRepository? = null,
+    private val firstTurnPlayerId: String = "p1"
+) : BotMatchService(FakeMatchRepository(), NoopPublisher(), TripleTriadBotClient("http://localhost:65535")) {
     val createdForPlayers = mutableListOf<String>()
 
     override fun createBotMatch(request: MatchmakingRequest): String {
         createdForPlayers.add(request.playerId)
-        return "bot-${request.playerId}"
+        val matchId = "bot-${request.playerId}"
+        repository?.save(
+            Match(
+                id = matchId,
+                player1Id = request.playerId,
+                player2Id = BOT_PLAYER_ID,
+                player1Deck = request.deckCards,
+                player2Deck = listOf("f", "g", "h", "i", "j"),
+                status = MatchStatus.STARTED,
+                currentTurn = firstTurnPlayerId,
+                startedAt = Instant.now(),
+                turnDeadlineAt = Instant.now().plusSeconds(180)
+            )
+        )
+        return matchId
     }
+
+    override fun requestBotMove(match: Match, statsProvider: MatchCardStatsProvider): Move? = null
 }
 
 
