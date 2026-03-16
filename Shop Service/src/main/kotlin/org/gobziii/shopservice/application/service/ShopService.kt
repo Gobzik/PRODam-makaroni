@@ -77,12 +77,12 @@ class ShopService(
         }
     }
 
-    fun purchaseBooster(userId: String, authorizationHeader: String, requestId: String, boosterId: String): PurchaseBoosterResponse {
+    fun purchaseBooster(userId: String, requestId: String, boosterId: String): PurchaseBoosterResponse {
         purchaseRepository.findByRequestId(requestId)?.let { existing ->
             if (existing.userId != userId || existing.boosterId != boosterId) {
                 throw ConflictException("Request id '$requestId' already used for another purchase")
             }
-            return toPurchaseResponse(existing, authorizationHeader)
+            return toPurchaseResponse(existing)
         }
 
         val booster = boosterRepository.findById(boosterId).orElseThrow { NotFoundException("Booster '$boosterId' not found") }
@@ -107,8 +107,7 @@ class ShopService(
         }
         userEconomyClient.applyOperation(
             authorizationHeader = authorizationHeader,
-            request = InternalEconomyOperationRequest(
-                operationId = "shop-purchase:$requestId",
+            InternalEconomyOperationRequest(
                 userId = userId,
                 coinsDelta = -booster.priceCoins,
                 cards = grantedCounts,
@@ -162,7 +161,7 @@ class ShopService(
     }
 
     fun claimTask(userId: String, authorizationHeader: String, taskId: String, requestId: String): TaskClaimResponse {
-        val task = taskRepository.findById(taskId).orElseThrow { NotFoundException("Task '$taskId' not found") }
+    fun claimTask(userId: String, taskId: String, requestId: String): TaskClaimResponse {
         val progress = taskProgressRepository.findForUpdate(userId, taskId)
             ?: throw ValidationException("Task '$taskId' has no progress yet")
         if (progress.currentProgress < task.targetProgress || progress.completedAt == null) {
@@ -174,9 +173,7 @@ class ShopService(
         val economy = userEconomyClient.applyOperation(
             authorizationHeader = authorizationHeader,
             request = InternalEconomyOperationRequest(
-                operationId = "shop-task-claim:$userId:$taskId",
-                userId = userId,
-                coinsDelta = task.rewardCoins,
+            InternalEconomyOperationRequest(
                 cards = emptyList(),
                 requestFingerprint = "$userId|$taskId|${task.rewardCoins}"
             )
@@ -205,7 +202,7 @@ class ShopService(
     }
 
     private fun toPurchaseResponse(entity: BoosterPurchaseEntity, authorizationHeader: String): PurchaseBoosterResponse {
-        val booster = boosterRepository.findById(entity.boosterId).orElseThrow { NotFoundException("Booster '${entity.boosterId}' not found") }
+    private fun toPurchaseResponse(entity: BoosterPurchaseEntity): PurchaseBoosterResponse {
         val cardIds: List<String> = objectMapper.readValue(entity.grantedCardsJson, object : TypeReference<List<String>>() {})
         val cardsById = requireCatalogCards(cardIds)
         val economy = userEconomyClient.applyOperation(
@@ -214,7 +211,7 @@ class ShopService(
                 operationId = "shop-purchase:${entity.requestId}",
                 userId = entity.userId,
                 coinsDelta = -entity.priceCoins,
-                cards = cardIds.groupingBy { it }.eachCount().map { (cardId, quantity) -> InternalEconomyGrantedCardRequest(cardId, quantity) },
+            InternalEconomyOperationRequest(
                 requestFingerprint = "${entity.userId}|${entity.boosterId}|${entity.priceCoins}|${cardIds.joinToString(",")}"
             )
         )

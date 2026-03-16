@@ -62,6 +62,24 @@ deploy:
         SSH_DEPLOY_TIMEOUT="${SSH_DEPLOY_TIMEOUT:-600}"
         COMPOSE_DEPLOY_TIMEOUT="${COMPOSE_DEPLOY_TIMEOUT:-300}"
 
+        if [ "${CATALOG_STORAGE_ENABLED:-false}" = "true" ]; then
+          echo "Catalog S3 storage is enabled for deploy"
+          if [ -z "${CATALOG_STORAGE_BUCKET:-}" ]; then
+            echo "ERROR: CATALOG_STORAGE_BUCKET is required when CATALOG_STORAGE_ENABLED=true"
+            exit 1
+          fi
+          if [ -z "${CATALOG_STORAGE_ACCESS_KEY:-}" ]; then
+            echo "ERROR: CATALOG_STORAGE_ACCESS_KEY is required when CATALOG_STORAGE_ENABLED=true"
+            exit 1
+          fi
+          if [ -z "${CATALOG_STORAGE_SECRET_KEY:-}" ]; then
+            echo "ERROR: CATALOG_STORAGE_SECRET_KEY is required when CATALOG_STORAGE_ENABLED=true"
+            exit 1
+          fi
+        else
+          echo "Catalog S3 storage is disabled for deploy"
+        fi
+
         # Установка необходимых пакетов
         apt-get update -qq
         apt-get install -y -qq openssh-client curl
@@ -406,7 +424,7 @@ deploy:
 
         if ! timeout "$SSH_DEPLOY_TIMEOUT" \
              ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" \
-             "REMOTE_DEPLOY_PATH=\"$EFFECTIVE_DEPLOY_PATH\" bash -s" \
+             "REMOTE_DEPLOY_PATH=\"$EFFECTIVE_DEPLOY_PATH\" CATALOG_STORAGE_ENABLED=\"${CATALOG_STORAGE_ENABLED:-false}\" CATALOG_STORAGE_ENDPOINT=\"${CATALOG_STORAGE_ENDPOINT:-https://storage.yandexcloud.net}\" CATALOG_STORAGE_REGION=\"${CATALOG_STORAGE_REGION:-ru-central1}\" CATALOG_STORAGE_BUCKET=\"${CATALOG_STORAGE_BUCKET:-}\" CATALOG_STORAGE_ACCESS_KEY=\"${CATALOG_STORAGE_ACCESS_KEY:-}\" CATALOG_STORAGE_SECRET_KEY=\"${CATALOG_STORAGE_SECRET_KEY:-}\" CATALOG_STORAGE_PUBLIC_BASE_URL=\"${CATALOG_STORAGE_PUBLIC_BASE_URL:-}\" CATALOG_STORAGE_CARDS_PREFIX=\"${CATALOG_STORAGE_CARDS_PREFIX:-cards}\" bash -s" \
              <<< "$REMOTE_SCRIPT"; then
           notify_deploy "🚨 Deploy FAILED — ${CI_PROJECT_PATH} (${CI_COMMIT_REF_NAME}) on ${DEPLOY_HOST}"
           echo "ERROR: Remote deploy failed"
@@ -473,7 +491,7 @@ deploy:
 
         if ! timeout "$COMPOSE_DEPLOY_TIMEOUT" \
              ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" \
-             "REMOTE_DEPLOY_PATH=\"$EFFECTIVE_DEPLOY_PATH\" bash -s" \
+             "REMOTE_DEPLOY_PATH=\"$EFFECTIVE_DEPLOY_PATH\" CATALOG_STORAGE_ENABLED=\"${CATALOG_STORAGE_ENABLED:-false}\" CATALOG_STORAGE_ENDPOINT=\"${CATALOG_STORAGE_ENDPOINT:-https://storage.yandexcloud.net}\" CATALOG_STORAGE_REGION=\"${CATALOG_STORAGE_REGION:-ru-central1}\" CATALOG_STORAGE_BUCKET=\"${CATALOG_STORAGE_BUCKET:-}\" CATALOG_STORAGE_ACCESS_KEY=\"${CATALOG_STORAGE_ACCESS_KEY:-}\" CATALOG_STORAGE_SECRET_KEY=\"${CATALOG_STORAGE_SECRET_KEY:-}\" CATALOG_STORAGE_PUBLIC_BASE_URL=\"${CATALOG_STORAGE_PUBLIC_BASE_URL:-}\" CATALOG_STORAGE_CARDS_PREFIX=\"${CATALOG_STORAGE_CARDS_PREFIX:-cards}\" bash -s" \
              <<< "$POST_VERIFY_SCRIPT"; then
           notify_deploy "🚨 Deploy FAILED at post-verify — ${CI_PROJECT_PATH} (${CI_COMMIT_REF_NAME}) on ${DEPLOY_HOST}"
           echo "ERROR: post-deploy app verification failed"
@@ -497,3 +515,15 @@ deploy:
   environment:
     name: production
     url: https://example.com
+
+# S3 variables for Yandex Object Storage (Catalog Service)
+# Store secrets only in GitLab CI/CD Variables (Masked + Protected), never in repository.
+# CATALOG_STORAGE_ENABLED=true
+# CATALOG_STORAGE_ENDPOINT=https://storage.yandexcloud.net
+# CATALOG_STORAGE_REGION=ru-central1
+# CATALOG_STORAGE_BUCKET=<your_bucket_name>
+# CATALOG_STORAGE_ACCESS_KEY=<set_in_gitlab_ci_variable>
+# CATALOG_STORAGE_SECRET_KEY=<set_in_gitlab_ci_variable>
+# CATALOG_STORAGE_PUBLIC_BASE_URL=https://storage.yandexcloud.net/<your_bucket_name>
+# CATALOG_STORAGE_CARDS_PREFIX=cards
+

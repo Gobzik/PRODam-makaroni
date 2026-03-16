@@ -26,6 +26,11 @@ spring:
       port: 6382
       timeout: 2s
 
+  servlet:
+    multipart:
+      max-file-size: ${CATALOG_STORAGE_MAX_FILE_SIZE:5MB}
+      max-request-size: ${CATALOG_STORAGE_MAX_FILE_SIZE:5MB}
+
 server:
   port: 8083
   forward-headers-strategy: framework
@@ -37,12 +42,24 @@ management:
         include: health,info,metrics
 
 catalog:
-  admin:
-    internal-token: catalog-internal-token
   cache:
     enabled: true
     ttl-seconds: 180
     key-prefix: "catalog:cards:"
+  storage:
+    enabled: ${CATALOG_STORAGE_ENABLED:false}
+    endpoint: ${CATALOG_STORAGE_ENDPOINT:https://storage.yandexcloud.net}
+    region: ${CATALOG_STORAGE_REGION:ru-central1}
+    bucket: ${CATALOG_STORAGE_BUCKET:}
+    access-key: ${CATALOG_STORAGE_ACCESS_KEY:}
+    secret-key: ${CATALOG_STORAGE_SECRET_KEY:}
+    public-base-url: ${CATALOG_STORAGE_PUBLIC_BASE_URL:}
+    cards-prefix: ${CATALOG_STORAGE_CARDS_PREFIX:cards}
+    max-file-size-bytes: ${CATALOG_STORAGE_MAX_FILE_SIZE_BYTES:5242880}
+    allowed-content-types:
+      - image/png
+      - image/jpeg
+      - image/webp
 
 logging:
   level:

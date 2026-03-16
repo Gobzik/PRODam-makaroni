@@ -19,6 +19,7 @@ import org.gobziii.catalogservice.presentation.dto.CreateCardRequest
 import org.gobziii.catalogservice.presentation.dto.ErrorResponse
 import org.gobziii.catalogservice.presentation.dto.PatchCardRequest
 import org.springframework.http.HttpStatus
+import org.springframework.http.MediaType
 import org.springframework.validation.annotation.Validated
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PatchMapping
@@ -27,9 +28,11 @@ import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestAttribute
 import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RequestPart
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
+import org.springframework.web.multipart.MultipartFile
 
 @RestController
 @RequestMapping("/api/v1")
@@ -101,6 +104,30 @@ class CatalogController(
         @Parameter(hidden = true) @RequestAttribute("userId") userId: String,
         @Valid @RequestBody request: PatchCardRequest
     ): CardResponse = catalogService.patchCard(cardId, request)
+
+    @PostMapping("/admin/cards/{cardId}/artwork", consumes = [MediaType.MULTIPART_FORM_DATA_VALUE])
+    @Operation(
+        summary = "Загрузить изображение карты",
+        description = "Загружает/обновляет обложку карты в S3-хранилище. Требует Bearer JWT.",
+        security = [SecurityRequirement(name = "bearerAuth")]
+    )
+    @ApiResponses(
+        ApiResponse(responseCode = "200", description = "Изображение карты обновлено",
+            content = [Content(schema = Schema(implementation = CardResponse::class))]),
+        ApiResponse(responseCode = "400", description = "Невалидный файл или нарушены ограничения",
+            content = [Content(schema = Schema(implementation = ErrorResponse::class))]),
+        ApiResponse(responseCode = "401", description = "Отсутствует или невалиден JWT",
+            content = [Content(schema = Schema(implementation = ErrorResponse::class))]),
+        ApiResponse(responseCode = "404", description = "Карта не найдена",
+            content = [Content(schema = Schema(implementation = ErrorResponse::class))])
+    )
+    fun uploadCardArtwork(
+        @Parameter(description = "ID карты", required = true, example = "CARD_001")
+        @PathVariable cardId: String,
+        @Parameter(hidden = true) @RequestAttribute("userId") userId: String,
+        @Parameter(description = "Файл изображения (png/jpeg/webp)", required = true)
+        @RequestPart("file") file: MultipartFile
+    ): CardResponse = catalogService.uploadCardArtwork(cardId, file)
 
     // ─── Public ───────────────────────────────────────────────────────────────
 

@@ -31,6 +31,8 @@ class CardEntity(
     var leftPower: Int,
     @Column(name = "artwork_url")
     var artworkUrl: String? = null,
+    @Column(name = "artwork_object_key", length = 512)
+    var artworkObjectKey: String? = null,
     @Column(name = "element", length = 32)
     var element: String? = null,
     // internal audit fields — not exposed in API

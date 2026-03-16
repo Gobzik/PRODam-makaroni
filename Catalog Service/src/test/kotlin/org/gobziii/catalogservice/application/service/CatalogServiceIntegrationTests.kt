@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.test.context.ActiveProfiles
+import org.springframework.mock.web.MockMultipartFile
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -106,5 +107,20 @@ class CatalogServiceIntegrationTests {
             ))
         }
         assertTrue(ex.message!!.contains("already exists"))
+    }
+
+    @Test
+    fun `upload artwork fails when storage is disabled`() {
+        val file = MockMultipartFile(
+            "file",
+            "cover.png",
+            "image/png",
+            byteArrayOf(1, 2, 3)
+        )
+
+        val ex = assertThrows(IllegalStateException::class.java) {
+            catalogService.uploadCardArtwork("CARD_001", file)
+        }
+        assertTrue(ex.message!!.contains("disabled"))
     }
 }
