@@ -17,7 +17,7 @@ open class BotMatchService(
 ) {
     companion object {
         const val BOT_PLAYER_ID = "BOT_AI"
-        private const val TURN_TIMEOUT_SECONDS = 60L
+        private const val TURN_TIMEOUT_SECONDS = 180L
     }
 
     open fun createBotMatch(request: MatchmakingRequest): String {

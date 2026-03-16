@@ -22,6 +22,7 @@ import org.springframework.messaging.handler.annotation.Payload
 import org.springframework.messaging.simp.SimpMessagingTemplate
 import org.springframework.web.bind.annotation.*
 import java.time.Instant
+import java.util.UUID
 
 @RestController
 @RequestMapping("/api/v1/matches")
@@ -94,11 +95,12 @@ class MatchController(
     @Operation(summary = "Сделать ход", description = "Выполняет ход и возвращает обновленное состояние матча с card-статами в moves")
     fun makeMove(
         @PathVariable matchId: String,
+        @Parameter(hidden = true) @RequestAttribute("userId") playerId: String,
         @RequestBody request: MakeMoveRequestDTO
     ): ResponseEntity<MatchResponseDTO> {
         val move = Move(
-            moveId = request.moveId,
-            playerId = request.playerId,
+            moveId = request.moveId?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString(),
+            playerId = playerId,
             cardId = request.cardId,
             position = request.position
         )

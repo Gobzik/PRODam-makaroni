@@ -36,8 +36,7 @@ data class MoveDTO(
 }
 
 data class MakeMoveRequestDTO(
-    val moveId: String,
-    val playerId: String,
+    val moveId: String? = null,
     val cardId: String,
     val position: Int
 )

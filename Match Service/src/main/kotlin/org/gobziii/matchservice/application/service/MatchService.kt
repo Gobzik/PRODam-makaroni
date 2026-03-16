@@ -33,7 +33,7 @@ class MatchService(
     companion object {
         private const val DECK_SIZE = 5
         private const val BOARD_SIZE = 9
-        private const val TURN_TIMEOUT_SECONDS = 60L
+        private const val TURN_TIMEOUT_SECONDS = 180L
         private const val BOT_WAIT_TIMEOUT_SECONDS = 30 * 60L
     }
 
