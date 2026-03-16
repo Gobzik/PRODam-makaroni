@@ -95,4 +95,3 @@
 - `GET /api/v1/admin/shop/boosters/{boosterId}/drop-pool`
 - `GET /api/v1/admin/ecosystem/tasks`
 - `GET /api/v1/ecosystem/tasks`
-
