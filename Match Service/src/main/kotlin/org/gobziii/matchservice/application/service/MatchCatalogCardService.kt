@@ -77,7 +77,8 @@ class MatchCatalogCardService(
             bottom = bottomPower,
             left = leftPower,
             right = rightPower,
-            rarity = rarity
+            rarity = rarity,
+            element = element
         )
     }
 }
@@ -89,7 +90,6 @@ data class CatalogCardResponse(
     val topPower: Int,
     val rightPower: Int,
     val bottomPower: Int,
-    val leftPower: Int
+    val leftPower: Int,
+    val element: String? = null
 )
-
-

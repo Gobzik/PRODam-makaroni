@@ -72,7 +72,8 @@ class MatchController(
                     targetDeckId = friendContext.friendDeckId,
                     targetDeckCards = friendContext.friendDeckCards,
                     targetMmr = friendContext.friendMmr,
-                    timestamp = Instant.now()
+                    timestamp = Instant.now(),
+                    requestedModifiers = request?.modifiers
                 )
             }
 
@@ -86,7 +87,8 @@ class MatchController(
                     mmr = resolvedContext.mmr,
                     gameMode = effectiveGameMode,
                     startWithBot = request?.startWithBot == true,
-                    timestamp = Instant.now()
+                    timestamp = Instant.now(),
+                    requestedModifiers = if (effectiveGameMode == MatchGameMode.BOT) request?.modifiers else null
                 )
             }
         }
@@ -192,6 +194,7 @@ class MatchController(
             player2Id = match.player2Id,
             gameMode = match.gameMode,
             modifiers = match.modifiers,
+            boardElements = match.boardElements,
             status = match.status,
             currentTurn = match.currentTurn,
             moves = match.moves.map { MoveDTO.fromDomain(it, cards[it.cardId]) },

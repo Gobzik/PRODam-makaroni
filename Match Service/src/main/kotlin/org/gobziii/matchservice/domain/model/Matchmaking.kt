@@ -14,6 +14,8 @@ data class MatchmakingRequest(
     val targetDeckCards: List<String>? = null,
     val targetMmr: Int? = null,
     val timestamp: Instant = Instant.now(),
+    /** Конкретные модификаторы, выбранные игроком. null = использовать случайные. */
+    val requestedModifiers: List<String>? = null,
 )
 
 enum class MatchGameMode {

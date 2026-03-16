@@ -5,7 +5,15 @@ import org.gobziii.matchservice.domain.model.MatchGameMode
 data class MatchFindRequestDTO(
     val gameMode: MatchGameMode = MatchGameMode.MATCHMAKING,
     val friendId: String? = null,
-    val startWithBot: Boolean = false
+    val startWithBot: Boolean = false,
+    /**
+     * Список модификаторов для матча. Только для BOT и FRIEND режимов.
+     * null = случайные модификаторы.
+     * [] = без модификаторов (чистая игра).
+     * ["COMBO", "PLUS"] = конкретные модификаторы.
+     * Доступные: OPEN, SUDDEN_DEATH, REVERSE, PLUS, SAME, COMBO, ELEMENTAL
+     */
+    val modifiers: List<String>? = null
 )
 
 data class MatchmakingResponseDTO(

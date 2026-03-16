@@ -56,12 +56,16 @@ class MatchService(
         }
 
         if (request.gameMode == MatchGameMode.MATCHMAKING && request.startWithBot) {
-            return botMatchService.createBotMatch(request, matchModifiersService.randomModifiers())
+            val modifiers = resolveModifiers(request.requestedModifiers)
+            val boardElements = matchModifiersService.generateBoardElements(modifiers)
+            return botMatchService.createBotMatch(request, modifiers, boardElements)
         }
 
         when (request.gameMode) {
             MatchGameMode.BOT -> {
-                return botMatchService.createBotMatch(request, matchModifiersService.randomModifiers())
+                val modifiers = resolveModifiers(request.requestedModifiers)
+                val boardElements = matchModifiersService.generateBoardElements(modifiers)
+                return botMatchService.createBotMatch(request, modifiers, boardElements)
             }
 
             MatchGameMode.FRIEND -> {
@@ -239,13 +243,21 @@ class MatchService(
     ): String {
         val firstTurnPlayer = selectFirstTurnPlayer(request1.playerId, request2.playerId)
 
+        // Для FRIEND режима используем modifiers от инициатора; для MATCHMAKING — случайные
+        val modifiers = when (gameMode) {
+            MatchGameMode.FRIEND -> resolveModifiers(request1.requestedModifiers)
+            else -> matchModifiersService.randomModifiers()
+        }
+        val boardElements = matchModifiersService.generateBoardElements(modifiers)
+
         val match = Match(
             player1Id = request1.playerId,
             player2Id = request2.playerId,
             player1Deck = request1.deckCards,
             player2Deck = request2.deckCards,
             gameMode = gameMode,
-            modifiers = matchModifiersService.randomModifiers(),
+            modifiers = modifiers,
+            boardElements = boardElements,
             status = MatchStatus.STARTED,
             currentTurn = firstTurnPlayer,
             startedAt = Instant.now(),
@@ -378,7 +390,9 @@ class MatchService(
                 return@forEach
             }
 
-            val matchId = botMatchService.createBotMatch(request)
+            val modifiers = matchModifiersService.randomModifiers()
+            val boardElements = matchModifiersService.generateBoardElements(modifiers)
+            val matchId = botMatchService.createBotMatch(request, modifiers, boardElements)
             processBotTurnsIfNeeded(matchId)
             logger.info("Player {} waited too long, created bot match {}", request.playerId, matchId)
         }
@@ -430,63 +444,154 @@ class MatchService(
     private fun applyCaptures(match: Match, newMove: Move): MutableList<Move> {
         val moves = match.moves.toMutableList().apply { add(newMove) }
 
-        val cardIds = moves.map { it.cardId }
+        val cardIds = moves.map { it.cardId }.distinct()
         val statsByCardId = cardStatsProvider.resolveAll(cardIds)
-        val newCardStats = statsByCardId[newMove.cardId] ?: return moves
+        val rawNewCardStats = statsByCardId[newMove.cardId] ?: return moves
 
-        val neighbors = listOfNotNull(
-            neighbor(newMove.position, Direction.UP),
-            neighbor(newMove.position, Direction.RIGHT),
-            neighbor(newMove.position, Direction.DOWN),
-            neighbor(newMove.position, Direction.LEFT)
-        )
+        val isCombo = "COMBO" in match.modifiers
+        val isPlus = "PLUS" in match.modifiers
+        val isElemental = "ELEMENTAL" in match.modifiers
 
-        for ((direction, neighborPosition) in neighbors) {
-            val neighborIndex = moves.indexOfFirst { it.position == neighborPosition }
-            if (neighborIndex < 0) continue
+        val effectiveNewCard = applyElemental(rawNewCardStats, newMove.position, match.boardElements, isElemental)
 
-            val neighborMove = moves[neighborIndex]
+        // Позиции, которые были захвачены на этом ходу (для COMBO-цепочки)
+        val newlyCaptured = mutableSetOf<Int>()
+
+        // ── Шаг 1: Правило PLUS ──────────────────────────────────────────────
+        // Считаем суммы (сторона атакующего + противоположная сторона соседа) для ВСЕХ соседей.
+        // Если 2+ пар дают одинаковую сумму — вражеские карты из этих пар переворачиваются.
+        if (isPlus) {
+            val sumToPositions = mutableMapOf<Int, MutableList<Int>>()
+            for ((direction, neighborPos) in allNeighbors(newMove.position)) {
+                val neighborMove = moves.firstOrNull { it.position == neighborPos } ?: continue
+                val rawNeighborStats = statsByCardId[neighborMove.cardId] ?: continue
+                val effectiveNeighbor = applyElemental(rawNeighborStats, neighborPos, match.boardElements, isElemental)
+                val sum = attackerSide(effectiveNewCard, direction) + defenderSide(effectiveNeighbor, direction)
+                sumToPositions.getOrPut(sum) { mutableListOf() }.add(neighborPos)
+            }
+            for ((_, positions) in sumToPositions) {
+                if (positions.size >= 2) {
+                    for (pos in positions) {
+                        val idx = moves.indexOfFirst { it.position == pos }
+                        if (idx < 0) continue
+                        val m = moves[idx]
+                        if (m.playerId != newMove.playerId) {
+                            moves[idx] = m.copy(playerId = newMove.playerId)
+                            newlyCaptured.add(pos)
+                        }
+                    }
+                }
+            }
+        }
+
+        // ── Шаг 2: Базовый захват (сравнение числ) ──────────────────────────
+        for ((direction, neighborPos) in allNeighbors(newMove.position)) {
+            if (neighborPos in newlyCaptured) continue   // уже захвачено через PLUS
+            val idx = moves.indexOfFirst { it.position == neighborPos }
+            if (idx < 0) continue
+            val neighborMove = moves[idx]
             if (neighborMove.playerId == newMove.playerId) continue
+            val rawNeighborStats = statsByCardId[neighborMove.cardId] ?: continue
+            val effectiveNeighbor = applyElemental(rawNeighborStats, neighborPos, match.boardElements, isElemental)
+            if (attackerSide(effectiveNewCard, direction) > defenderSide(effectiveNeighbor, direction)) {
+                moves[idx] = neighborMove.copy(playerId = newMove.playerId)
+                newlyCaptured.add(neighborPos)
+            }
+        }
 
-            val neighborStats = statsByCardId[neighborMove.cardId] ?: continue
-            if (winsByDirection(newCardStats, neighborStats, direction)) {
-                moves[neighborIndex] = neighborMove.copy(playerId = newMove.playerId)
+        // ── Шаг 3: COMBO — цепочка базовых захватов от перевёрнутых карт ────
+        if (isCombo && newlyCaptured.isNotEmpty()) {
+            val toProcess = ArrayDeque<Int>().also { it.addAll(newlyCaptured) }
+            val processed = mutableSetOf<Int>()
+
+            while (toProcess.isNotEmpty()) {
+                val pos = toProcess.removeFirst()
+                if (pos in processed) continue
+                processed.add(pos)
+
+                val propagatingMove = moves.firstOrNull { it.position == pos } ?: continue
+                val rawPropStats = statsByCardId[propagatingMove.cardId] ?: continue
+                val effectiveProp = applyElemental(rawPropStats, pos, match.boardElements, isElemental)
+
+                for ((direction, neighborPos) in allNeighbors(pos)) {
+                    val idx = moves.indexOfFirst { it.position == neighborPos }
+                    if (idx < 0) continue
+                    val neighborMove = moves[idx]
+                    if (neighborMove.playerId == propagatingMove.playerId) continue
+                    val rawNeighborStats = statsByCardId[neighborMove.cardId] ?: continue
+                    val effectiveNeighbor = applyElemental(rawNeighborStats, neighborPos, match.boardElements, isElemental)
+                    if (attackerSide(effectiveProp, direction) > defenderSide(effectiveNeighbor, direction)) {
+                        moves[idx] = neighborMove.copy(playerId = propagatingMove.playerId)
+                        if (neighborPos !in processed) {
+                            toProcess.add(neighborPos)
+                        }
+                    }
+                }
             }
         }
 
         return moves
     }
 
-    private fun winsByDirection(attacker: MoveCardDTO, defender: MoveCardDTO, direction: Direction): Boolean {
-        val attackerPower = when (direction) {
-            Direction.UP -> attacker.top
-            Direction.RIGHT -> attacker.right
-            Direction.DOWN -> attacker.bottom
-            Direction.LEFT -> attacker.left
+    /**
+     * Применяет модификатор ELEMENTAL: если карта совпадает по стихии с клеткой — +1 ко всем сторонам,
+     * если не совпадает (или у карты нет стихии, но у клетки есть) — -1 (минимум 1).
+     * Если у клетки нет стихии — карта не изменяется.
+     */
+    private fun applyElemental(
+        card: MoveCardDTO,
+        position: Int,
+        boardElements: Map<Int, String>,
+        isElemental: Boolean
+    ): MoveCardDTO {
+        if (!isElemental) return card
+        val cellElement = boardElements[position] ?: return card   // нет элемента на клетке — без изменений
+        return if (card.element != null && card.element.equals(cellElement, ignoreCase = true)) {
+            card.copy(top = card.top + 1, right = card.right + 1, bottom = card.bottom + 1, left = card.left + 1)
+        } else {
+            card.copy(
+                top = maxOf(1, card.top - 1),
+                right = maxOf(1, card.right - 1),
+                bottom = maxOf(1, card.bottom - 1),
+                left = maxOf(1, card.left - 1)
+            )
         }
-        val defenderPower = when (direction) {
-            Direction.UP -> defender.bottom
-            Direction.RIGHT -> defender.left
-            Direction.DOWN -> defender.top
-            Direction.LEFT -> defender.right
-        }
-        return attackerPower > defenderPower
     }
 
-    private fun neighbor(position: Int, direction: Direction): Pair<Direction, Int>? {
+    /** Сторона атакующего, смотрящая в сторону [direction]. */
+    private fun attackerSide(card: MoveCardDTO, direction: Direction): Int = when (direction) {
+        Direction.UP    -> card.top
+        Direction.RIGHT -> card.right
+        Direction.DOWN  -> card.bottom
+        Direction.LEFT  -> card.left
+    }
+
+    /** Сторона защитника, смотрящая навстречу атакующему (т.е. противоположная [direction]). */
+    private fun defenderSide(card: MoveCardDTO, direction: Direction): Int = when (direction) {
+        Direction.UP    -> card.bottom
+        Direction.RIGHT -> card.left
+        Direction.DOWN  -> card.top
+        Direction.LEFT  -> card.right
+    }
+
+    /** Возвращает все валидные соседние позиции с их направлениями. */
+    private fun allNeighbors(position: Int): List<Pair<Direction, Int>> {
         val row = position / 3
         val col = position % 3
-        return when (direction) {
-            Direction.UP -> if (row > 0) direction to (position - 3) else null
-            Direction.RIGHT -> if (col < 2) direction to (position + 1) else null
-            Direction.DOWN -> if (row < 2) direction to (position + 3) else null
-            Direction.LEFT -> if (col > 0) direction to (position - 1) else null
+        return buildList {
+            if (row > 0) add(Direction.UP to position - 3)
+            if (col < 2) add(Direction.RIGHT to position + 1)
+            if (row < 2) add(Direction.DOWN to position + 3)
+            if (col > 0) add(Direction.LEFT to position - 1)
         }
     }
 
-    private enum class Direction {
-        UP, RIGHT, DOWN, LEFT
-    }
+    private enum class Direction { UP, RIGHT, DOWN, LEFT }
+
+    /** Resolves modifiers: если null — случайные, если список — валидирует и использует. */
+    private fun resolveModifiers(requested: List<String>?): List<String> =
+        if (requested == null) matchModifiersService.randomModifiers()
+        else matchModifiersService.validateModifiers(requested)
 
     private fun getNextPlayer(match: Match, currentPlayerId: String): String {
         return if (currentPlayerId == match.player1Id) {

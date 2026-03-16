@@ -22,7 +22,11 @@ open class BotMatchService(
         private const val TURN_TIMEOUT_SECONDS = 180L
     }
 
-    open fun createBotMatch(request: MatchmakingRequest, modifiers: List<String> = emptyList()): String {
+    open fun createBotMatch(
+        request: MatchmakingRequest,
+        modifiers: List<String> = emptyList(),
+        boardElements: Map<Int, String> = emptyMap()
+    ): String {
         val botDeck = tripleTriadBotClient.requestBotDeck(request.deckCards)
         val firstTurnPlayer = if (Random.nextBoolean()) request.playerId else BOT_PLAYER_ID
 
@@ -33,6 +37,7 @@ open class BotMatchService(
             player2Deck = botDeck,
             gameMode = MatchGameMode.BOT,
             modifiers = modifiers,
+            boardElements = boardElements,
             status = MatchStatus.STARTED,
             currentTurn = firstTurnPlayer,
             startedAt = Instant.now(),

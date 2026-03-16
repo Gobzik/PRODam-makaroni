@@ -45,7 +45,8 @@ class CatalogService(
             rightPower = request.rightPower,
             bottomPower = request.bottomPower,
             leftPower = request.leftPower,
-            artworkUrl = request.artworkUrl?.trim()?.ifBlank { null }
+            artworkUrl = request.artworkUrl?.trim()?.ifBlank { null },
+            element = request.element?.trim()?.uppercase()?.ifBlank { null }
         )
         validateCard(card)
 
@@ -99,6 +100,7 @@ class CatalogService(
         request.bottomPower?.let { card.bottomPower = it }
         request.leftPower?.let { card.leftPower = it }
         request.artworkUrl?.let { card.artworkUrl = it }
+        request.element?.let { card.element = it.trim().uppercase().ifBlank { null } }
 
         validateCard(card)
         card.version += 1
@@ -142,6 +144,7 @@ class CatalogService(
         rightPower = rightPower,
         bottomPower = bottomPower,
         leftPower = leftPower,
-        artworkUrl = artworkUrl
+        artworkUrl = artworkUrl,
+        element = element
     )
 }

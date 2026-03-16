@@ -37,6 +37,12 @@ class MatchEntity(
     @Column(name = "modifier")
     var modifiers: List<String> = emptyList(),
 
+    @ElementCollection
+    @CollectionTable(name = "match_board_elements", joinColumns = [JoinColumn(name = "match_id")])
+    @MapKeyColumn(name = "position")
+    @Column(name = "element")
+    var boardElements: Map<Int, String> = emptyMap(),
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     var status: MatchStatus,
