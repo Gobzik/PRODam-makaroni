@@ -98,6 +98,7 @@ services:
 
   postgres:
     image: postgres:15
+    restart: unless-stopped
     environment:
       POSTGRES_DB: match_db
       POSTGRES_USER: match_user
@@ -116,6 +117,7 @@ services:
 
   redis:
     image: redis:7
+    restart: unless-stopped
     ports:
       - "${MATCH_REDIS_PORT:-6379}:6379"
     volumes:
@@ -125,6 +127,7 @@ services:
 
   users-postgres:
     image: postgres:15
+    restart: unless-stopped
     environment:
       POSTGRES_DB: users_db
       POSTGRES_USER: users_user
@@ -143,6 +146,7 @@ services:
 
   users-redis:
     image: redis:7
+    restart: unless-stopped
     ports:
       - "${USER_REDIS_PORT:-6381}:6379"
     volumes:
@@ -152,6 +156,7 @@ services:
 
   catalog-postgres:
     image: postgres:15
+    restart: unless-stopped
     environment:
       POSTGRES_DB: catalog_db
       POSTGRES_USER: catalog_user
@@ -170,6 +175,7 @@ services:
 
   catalog-redis:
     image: redis:7
+    restart: unless-stopped
     ports:
       - "${CATALOG_REDIS_PORT:-6382}:6379"
     volumes:
@@ -179,6 +185,7 @@ services:
 
   zookeeper:
     image: confluentinc/cp-zookeeper:7.6.1
+    restart: unless-stopped
     environment:
       ZOOKEEPER_CLIENT_PORT: 2181
       ZOOKEEPER_TICK_TIME: 2000
@@ -189,6 +196,7 @@ services:
 
   kafka:
     image: confluentinc/cp-kafka:7.6.1
+    restart: unless-stopped
     depends_on:
       - zookeeper
     ports:
