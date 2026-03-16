@@ -35,6 +35,25 @@ class CatalogClient(
         }
     }
 
+    fun fetchCardsByIds(ids: List<String>): List<CatalogCardDto> {
+        if (ids.isEmpty()) return emptyList()
+        return try {
+            val type = object : ParameterizedTypeReference<List<CatalogCardDto>>() {}
+            client.get()
+                .uri { builder ->
+                    val b = builder.path("/api/v1/cards/batch")
+                    ids.forEach { b.queryParam("ids", it) }
+                    b.build()
+                }
+                .retrieve()
+                .body(type)
+                ?: emptyList()
+        } catch (ex: Exception) {
+            log.warn("Failed to fetch catalog cards by ids {}: {}", ids, ex.message)
+            emptyList()
+        }
+    }
+
     fun cardExists(cardId: String): Boolean {
         return try {
             val card = client.get()
@@ -65,5 +84,4 @@ data class CatalogCardDto(
     val leftPower: Int,
     val artworkUrl: String?
 )
-
 

@@ -97,7 +97,7 @@ class UserServiceFriendRequestsTest {
         val accepted = service.acceptFriendRequest(recipientId, requesterId)
 
         assertEquals(requesterId, accepted.userId)
-        assertTrue(accepted.id > 0)
+        assertEquals("Alice", accepted.username)
         verify(friendRepository, times(2)).save(any())
         verify(friendRequestRepository).deleteByRequesterIdAndRecipientId(requesterId, recipientId)
         verify(friendRequestRepository).deleteByRequesterIdAndRecipientId(recipientId, requesterId)

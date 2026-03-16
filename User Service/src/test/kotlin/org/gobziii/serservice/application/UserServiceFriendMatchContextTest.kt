@@ -15,6 +15,7 @@ import org.gobziii.serservice.infrastructure.persistence.repository.PlayerFriend
 import org.gobziii.serservice.infrastructure.persistence.repository.PlayerProgressJpaRepository
 import org.gobziii.serservice.infrastructure.persistence.repository.RefreshTokenJpaRepository
 import org.gobziii.serservice.infrastructure.persistence.repository.UserJpaRepository
+import org.gobziii.serservice.infrastructure.service.CatalogCardDto
 import org.gobziii.serservice.infrastructure.service.CatalogClient
 import org.gobziii.serservice.infrastructure.service.MatchClient
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -76,6 +77,20 @@ class UserServiceFriendMatchContextTest {
 
         whenever(progressRepository.findById(eq(challengerId))).thenReturn(Optional.of(PlayerProgressEntity(userId = challengerId, rating = 1100)))
         whenever(progressRepository.findById(eq(friendId))).thenReturn(Optional.of(PlayerProgressEntity(userId = friendId, rating = 980)))
+        whenever(catalogClient.fetchCardsByIds(org.mockito.kotlin.any<List<String>>())).thenAnswer {
+            (it.arguments[0] as List<String>).map { id ->
+                CatalogCardDto(
+                    id = id,
+                    name = id,
+                    rarity = "COMMON",
+                    topPower = 1,
+                    rightPower = 1,
+                    bottomPower = 1,
+                    leftPower = 1,
+                    artworkUrl = null
+                )
+            }
+        }
 
         val service = UserService(
             userRepository = userRepository,

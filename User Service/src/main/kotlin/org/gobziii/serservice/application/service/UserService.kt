@@ -208,17 +208,18 @@ class UserService(
     }
 
     fun getDecks(userId: String): List<DeckResponse> {
-        return deckRepository.findByUserId(userId).map { it.toResponse() }
+        return ensureAtLeastOneActiveDeck(userId).map { it.toResponse() }
     }
 
     fun createDeck(userId: String, requestId: String, request: UpsertDeckRequest): DeckResponse {
-        validateCardOwnership(userId, request.cardIds)
+        validateDeckCardsForUser(userId, request.cardIds)
+        val existingDecks = deckRepository.findByUserId(userId)
         val created = deckRepository.save(
             DeckEntity(
                 userId = userId,
                 name = request.name,
                 cardIds = request.cardIds.joinToString(","),
-                isActive = false
+                isActive = existingDecks.none { it.isActive }
             )
         )
         auditService.write(userId, requestId, "DECK_CREATED", mapOf("deckId" to created.id))
@@ -228,7 +229,7 @@ class UserService(
     fun updateDeck(userId: String, deckId: String, requestId: String, request: UpsertDeckRequest): DeckResponse {
         val deck = deckRepository.findById(deckId).orElseThrow { NotFoundException("Deck not found") }
         if (deck.userId != userId) throw NotFoundException("Deck not found")
-        validateCardOwnership(userId, request.cardIds)
+        validateDeckCardsForUser(userId, request.cardIds)
 
         deck.name = request.name
         deck.cardIds = request.cardIds.joinToString(",")
@@ -239,7 +240,7 @@ class UserService(
     }
 
     fun activateDeck(userId: String, deckId: String, requestId: String): DeckResponse {
-        val decks = deckRepository.findByUserId(userId)
+        val decks = ensureAtLeastOneActiveDeck(userId)
         val target = decks.firstOrNull { it.id == deckId } ?: throw NotFoundException("Deck not found")
 
         decks.forEach { it.isActive = it.id == deckId }
@@ -250,9 +251,20 @@ class UserService(
     }
 
     fun deleteDeck(userId: String, deckId: String, requestId: String) {
-        val deck = deckRepository.findById(deckId).orElseThrow { NotFoundException("Deck not found") }
-        if (deck.userId != userId) throw NotFoundException("Deck not found")
+        val decks = deckRepository.findByUserId(userId)
+        val deck = decks.firstOrNull { it.id == deckId } ?: throw NotFoundException("Deck not found")
+
+        if (decks.size == 1) {
+            throw ValidationException("Cannot delete the last deck. User must have at least one active deck")
+        }
+
+        val remaining = decks.filter { it.id != deckId }
         deckRepository.delete(deck)
+        if (deck.isActive) {
+            val newActive = remaining.first()
+            newActive.isActive = true
+            deckRepository.save(newActive)
+        }
         auditService.write(userId, requestId, "DECK_DELETED", mapOf("deckId" to deckId))
     }
 
@@ -525,6 +537,35 @@ class UserService(
         }
     }
 
+    private fun validateDeckCardsForUser(userId: String, cardIds: List<String>) {
+        validateCardsExistInCatalog(cardIds)
+        validateCardOwnership(userId, cardIds)
+    }
+
+    private fun validateCardsExistInCatalog(cardIds: List<String>) {
+        if (cardIds.isEmpty()) return
+        val requested = cardIds.toSet()
+        val existing = catalogClient.fetchCardsByIds(requested.toList()).map { it.id }.toSet()
+        val missing = requested.filter { it !in existing }
+        if (missing.isNotEmpty()) {
+            throw ValidationException("Cards not found in catalog: $missing")
+        }
+    }
+
+    private fun ensureAtLeastOneActiveDeck(userId: String): List<DeckEntity> {
+        val decks = deckRepository.findByUserId(userId)
+        if (decks.isEmpty()) return decks
+
+        if (decks.none { it.isActive }) {
+            val firstDeck = decks.first()
+            firstDeck.isActive = true
+            deckRepository.save(firstDeck)
+            return decks.map { if (it.id == firstDeck.id) firstDeck else it }
+        }
+
+        return decks
+    }
+
     private fun ensureFriends(playerId: String, friendId: String) {
         userRepository.findById(playerId).orElseThrow { NotFoundException("User not found") }
         userRepository.findById(friendId).orElseThrow { NotFoundException("Friend not found") }
@@ -534,7 +575,7 @@ class UserService(
     }
 
     private fun requireActiveBattleDeck(userId: String): DeckEntity {
-        val deck = deckRepository.findByUserId(userId).firstOrNull { it.isActive }
+        val deck = ensureAtLeastOneActiveDeck(userId).firstOrNull { it.isActive }
             ?: throw ValidationException("Active deck not found")
         val cardIds = deckCardIds(deck)
         if (cardIds.size != 5) {
@@ -552,6 +593,8 @@ class UserService(
         if (locked.isNotEmpty()) {
             throw ValidationException("Active deck contains locked cards: $locked")
         }
+
+        validateCardsExistInCatalog(cardIds)
         return deck
     }
 

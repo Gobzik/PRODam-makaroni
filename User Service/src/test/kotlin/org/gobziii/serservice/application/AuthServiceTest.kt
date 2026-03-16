@@ -15,6 +15,7 @@ import org.gobziii.serservice.infrastructure.persistence.repository.DeckJpaRepos
 import org.gobziii.serservice.infrastructure.persistence.repository.PlayerProgressJpaRepository
 import org.gobziii.serservice.infrastructure.persistence.repository.RefreshTokenJpaRepository
 import org.gobziii.serservice.infrastructure.persistence.repository.UserJpaRepository
+import org.gobziii.serservice.infrastructure.service.CatalogCardDto
 import org.gobziii.serservice.infrastructure.service.CatalogClient
 import org.gobziii.serservice.infrastructure.service.JwtService
 import org.gobziii.serservice.presentation.dto.LoginRequest
@@ -64,6 +65,20 @@ class AuthServiceTest {
         }
 
         whenever(cardsRepository.findByUserId(any<String>())).thenReturn(emptyList())
+        whenever(catalogClient.fetchCardsByIds(any<List<String>>())).thenAnswer {
+            (it.arguments[0] as List<String>).map { id ->
+                CatalogCardDto(
+                    id = id,
+                    name = id,
+                    rarity = "COMMON",
+                    topPower = 1,
+                    rightPower = 1,
+                    bottomPower = 1,
+                    leftPower = 1,
+                    artworkUrl = null
+                )
+            }
+        }
         whenever(cardsRepository.saveAll(any<List<CardOwnershipEntity>>())).thenAnswer {
             val list = it.arguments[0] as List<CardOwnershipEntity>
             savedOwnerships.addAll(list)
@@ -104,7 +119,10 @@ class AuthServiceTest {
         )
 
         assertTrue(savedDecks.any { it.name == "Колода 1" })
-        assertEquals(setOf("CARD_001", "CARD_002", "CARD_003", "CARD_004", "CARD_005"), savedOwnerships.map { it.cardId }.toSet())
+        assertEquals(
+            setOf("CARD_GOSUSLUGI", "CARD_YANDEX", "CARD_2GIS", "CARD_WILDBERRIES", "CARD_TINKOFF"),
+            savedOwnerships.map { it.cardId }.toSet()
+        )
     }
 
     @Test
@@ -115,7 +133,23 @@ class AuthServiceTest {
         val deckRepository = mock<DeckJpaRepository>()
         val refreshRepository = mock<RefreshTokenJpaRepository>()
         val auditRepository = mock<AuditEventJpaRepository>()
-        val catalogClient = mock<CatalogClient>().also { whenever(it.fetchCards(any())).thenReturn(emptyList()) }
+        val catalogClient = mock<CatalogClient>().also {
+            whenever(it.fetchCards(any())).thenReturn(emptyList())
+            whenever(it.fetchCardsByIds(any<List<String>>())).thenAnswer { call ->
+                (call.arguments[0] as List<String>).map { id ->
+                    CatalogCardDto(
+                        id = id,
+                        name = id,
+                        rarity = "COMMON",
+                        topPower = 1,
+                        rightPower = 1,
+                        bottomPower = 1,
+                        leftPower = 1,
+                        artworkUrl = null
+                    )
+                }
+            }
+        }
         val passwordEncoder = BCryptPasswordEncoder()
 
         val usersByEmail = mutableMapOf<String, UserEntity>()
