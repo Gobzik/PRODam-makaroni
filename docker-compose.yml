@@ -110,8 +110,6 @@ services:
       SPRING_DATASOURCE_PASSWORD: shop_pass
       SHOP_CATALOG_BASE_URL: http://catalog-service:8083
       SHOP_USER_BASE_URL: http://user-service:8082
-      SHOP_USER_INTERNAL_TOKEN: local-internal-token
-      SHOP_ADMIN_INTERNAL_TOKEN: shop-admin-token
       SHOP_AUTH_JWT_SECRET: replace-this-with-at-least-32-characters-secret
       SPRING_FLYWAY_BASELINE_ON_MIGRATE: "true"
     depends_on:

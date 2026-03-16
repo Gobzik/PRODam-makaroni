@@ -65,11 +65,12 @@ class ShopController(
     )
     fun purchaseBooster(
         @Parameter(hidden = true) @RequestAttribute("userId") userId: String,
+        @RequestHeader(name = "Authorization") authorizationHeader: String,
         @PathVariable @NotBlank boosterId: String,
         @RequestHeader(name = "X-Request-Id", required = false) requestIdHeader: String?
     ): ResponseEntity<PurchaseBoosterResponse> {
         val requestId = requestIdHeader ?: UUID.randomUUID().toString()
-        return ResponseEntity.ok(shopService.purchaseBooster(userId, requestId, boosterId))
+        return ResponseEntity.ok(shopService.purchaseBooster(userId, authorizationHeader, requestId, boosterId))
     }
 
     @GetMapping("/ecosystem/tasks")
@@ -104,11 +105,12 @@ class ShopController(
     )
     fun claimTask(
         @Parameter(hidden = true) @RequestAttribute("userId") userId: String,
+        @RequestHeader(name = "Authorization") authorizationHeader: String,
         @PathVariable @NotBlank taskId: String,
         @RequestHeader(name = "X-Request-Id", required = false) requestIdHeader: String?
     ): ResponseEntity<TaskClaimResponse> {
         val requestId = requestIdHeader ?: UUID.randomUUID().toString()
-        return ResponseEntity.ok(shopService.claimTask(userId, taskId, requestId))
+        return ResponseEntity.ok(shopService.claimTask(userId, authorizationHeader, taskId, requestId))
     }
 }
 

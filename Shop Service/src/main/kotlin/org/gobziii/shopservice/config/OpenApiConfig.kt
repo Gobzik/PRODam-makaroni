@@ -17,8 +17,7 @@ import org.springframework.context.annotation.Configuration
             Магазин и экосистемные задания для Triple Triad.
 
             Публично доступна витрина `GET /api/v1/shop/storefront`.
-            Пользовательские операции покупки и работы с заданиями требуют Bearer JWT.
-            Админские операции требуют заголовок `X-Internal-Token`.
+            Пользовательские операции покупки, работы с заданиями и админские операции требуют Bearer JWT.
         """,
         contact = Contact(name = "Backend Team")
     )

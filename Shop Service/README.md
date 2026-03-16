@@ -18,7 +18,7 @@
 - `POST /api/v1/ecosystem/tasks/{taskId}/simulate`
 - `POST /api/v1/ecosystem/tasks/{taskId}/claim`
 
-Админские (`X-Internal-Token`):
+Админские (Bearer JWT):
 - `GET /api/v1/admin/shop/boosters`
 - `POST /api/v1/admin/shop/boosters`
 - `GET /api/v1/admin/shop/boosters/{boosterId}/drop-pool`
@@ -28,7 +28,7 @@
 
 ## Интеграции
 - `Catalog Service`: валидация и обогащение карточек
-- `User Service`: внутренний idempotent endpoint экономики `/api/v1/internal/economy/apply`
+- `User Service`: JWT-защищённый idempotent endpoint экономики `/api/v1/internal/economy/apply`
 
 ## Локальный запуск
 

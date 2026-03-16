@@ -9,17 +9,13 @@ import org.springframework.web.filter.OncePerRequestFilter
 @Component
 class AuthFilter(
     private val jwtService: JwtService,
-    private val shopProperties: ShopProperties
 ) : OncePerRequestFilter() {
 
     override fun shouldNotFilter(request: HttpServletRequest): Boolean {
         val path = request.requestURI
         val method = request.method
         val isPublicStorefront = method == "GET" && path == "/api/v1/shop/storefront"
-        val hasValidAdminToken = path.startsWith("/api/v1/admin") &&
-            request.getHeader("X-Internal-Token") == shopProperties.admin.internalToken
         return isPublicStorefront ||
-            hasValidAdminToken ||
             path.startsWith("/api/v1/health") ||
             path.startsWith("/actuator") ||
             path.startsWith("/api-docs") ||

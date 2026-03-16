@@ -15,14 +15,13 @@ class UserEconomyClient(
     shopProperties: ShopProperties
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
-    private val internalToken = shopProperties.user.internalToken
     private val client = RestClient.builder().baseUrl(shopProperties.user.baseUrl).build()
 
-    fun applyOperation(request: InternalEconomyOperationRequest): InternalEconomyOperationResponse {
+    fun applyOperation(authorizationHeader: String, request: InternalEconomyOperationRequest): InternalEconomyOperationResponse {
         return try {
             client.post()
                 .uri("/api/v1/internal/economy/apply")
-                .header("X-Internal-Token", internalToken)
+                .header("Authorization", authorizationHeader)
                 .body(request)
                 .retrieve()
                 .body(InternalEconomyOperationResponse::class.java)
@@ -32,7 +31,7 @@ class UserEconomyClient(
             when {
                 ex.statusCode.value() == 400 -> throw ValidationException(ex.responseBodyAsString.ifBlank { "Economy validation failed" })
                 ex.statusCode.value() == 409 -> throw ConflictException(ex.responseBodyAsString.ifBlank { "Economy operation conflict" })
-                ex.statusCode.isSameCodeAs(HttpStatusCode.valueOf(401)) -> throw UserEconomyUnavailableException("User economy rejected internal token")
+                ex.statusCode.isSameCodeAs(HttpStatusCode.valueOf(401)) -> throw UserEconomyUnavailableException("User economy rejected bearer token")
                 else -> throw UserEconomyUnavailableException("User service is unavailable")
             }
         } catch (ex: Exception) {
