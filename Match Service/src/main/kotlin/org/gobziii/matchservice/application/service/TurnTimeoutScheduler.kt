@@ -13,7 +13,7 @@ class TurnTimeoutScheduler(
         matchService.processExpiredTurns()
     }
 
-    @Scheduled(fixedDelay = 60000)
+    @Scheduled(fixedDelay = 1000)
     fun processLongWaitingQueuePlayers() {
         matchService.processLongWaitingPlayersForBot()
     }

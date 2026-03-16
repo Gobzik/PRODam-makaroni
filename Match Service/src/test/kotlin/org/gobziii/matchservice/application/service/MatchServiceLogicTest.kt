@@ -183,7 +183,7 @@ class MatchServiceLogicTest {
     }
 
     @Test
-    fun `queued player older than 30 minutes gets bot match`() {
+    fun `queued player older than 30 seconds gets bot match`() {
         val repo = FakeMatchRepository()
         val queue = FakeMatchmakingQueue()
         val botMatchService = FakeBotMatchService()
@@ -195,7 +195,7 @@ class MatchServiceLogicTest {
                 deckId = "d1",
                 deckCards = listOf("a", "b", "c", "d", "e"),
                 mmr = 1000,
-                timestamp = Instant.now().minusSeconds(31 * 60)
+                timestamp = Instant.now().minusSeconds(31)
             )
         )
 
@@ -203,6 +203,28 @@ class MatchServiceLogicTest {
 
         assertTrue(queue.removedPlayers.contains("p1"))
         assertEquals(listOf("p1"), botMatchService.createdForPlayers)
+    }
+
+    @Test
+    fun `queued player younger than 30 seconds is not moved to bot`() {
+        val repo = FakeMatchRepository()
+        val queue = FakeMatchmakingQueue()
+        val botMatchService = FakeBotMatchService()
+        val service = MatchService(repo, queue, NoopPublisher(), botMatchService, cardStatsProvider)
+
+        queue.queuedBefore = listOf(
+            MatchmakingRequest(
+                playerId = "p1",
+                deckId = "d1",
+                deckCards = listOf("a", "b", "c", "d", "e"),
+                mmr = 1000,
+                timestamp = Instant.now().minusSeconds(29)
+            )
+        )
+
+        service.processLongWaitingPlayersForBot()
+
+        assertTrue(botMatchService.createdForPlayers.isEmpty())
     }
 
     @Test
@@ -531,7 +553,11 @@ private class FakeMatchmakingQueue : MatchmakingQueue {
         return players.remove(playerId) || queuedBefore.any { it.playerId == playerId }
     }
     override fun findOpponent(request: MatchmakingRequest): MatchmakingRequest? = null
-    override fun findQueuedBefore(threshold: Instant, limit: Int): List<MatchmakingRequest> = queuedBefore
+    override fun findQueuedBefore(threshold: Instant, limit: Int): List<MatchmakingRequest> {
+        return queuedBefore
+            .filter { !it.timestamp.isAfter(threshold) }
+            .take(limit)
+    }
     override fun getQueueSize(): Int = players.size
     override fun clearQueue() = players.clear()
 }
