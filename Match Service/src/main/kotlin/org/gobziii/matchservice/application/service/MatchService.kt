@@ -105,7 +105,7 @@ class MatchService(
             return finishMatch(matchId)
         }
 
-        messagePublisher.publishMoveMade(matchId, move)
+        messagePublisher.publishMoveMade(matchId, move, savedMatch)
         return savedMatch
     }
 

@@ -232,7 +232,237 @@ class MatchServiceLogicTest {
         val captured = updated.moves.first { it.position == 1 }
         assertEquals("p1", captured.playerId)
     }
+
+    // ─── Capture direction tests ──────────────────────────────────────────────
+
+    /**
+     * Board layout (3x3):
+     *   [0][1][2]
+     *   [3][4][5]
+     *   [6][7][8]
+     *
+     * RIGHT: attacker.right vs defender.left
+     * LEFT:  attacker.left  vs defender.right
+     * DOWN:  attacker.bottom vs defender.top
+     * UP:    attacker.top   vs defender.bottom
+     */
+
+    @Test
+    fun `capture RIGHT - attacker right greater than defender left`() {
+        // "a" (right=8) placed at pos 0 attacks "f" (left=3) at pos 1 → captures
+        val repo = FakeMatchRepository()
+        val service = MatchService(repo, FakeMatchmakingQueue(), NoopPublisher(), FakeBotMatchService(), cardStatsProvider)
+
+        repo.save(match("cap-right",
+            moves = mutableListOf(Move(playerId = "p2", cardId = "f", position = 1)),
+            currentTurn = "p1"
+        ))
+
+        val result = service.makeMove("cap-right", Move(playerId = "p1", cardId = "a", position = 0))
+
+        assertEquals("p1", result.moves.first { it.position == 1 }.playerId,
+            "Card at pos 1 должна принадлежать p1 после захвата")
+    }
+
+    @Test
+    fun `capture LEFT - attacker left greater than defender right`() {
+        // "f" (left=3) placed at pos 1 attacks "b" (right=1) at pos 0  → left=3 > right=1 → captures
+        val provider = FakeCardStatsProvider(mapOf(
+            "strong-left" to MoveCardDTO("strong-left", "SL", top=1, bottom=1, left=8, right=1, rarity="COMMON"),
+            "weak-right"  to MoveCardDTO("weak-right",  "WR", top=1, bottom=1, left=1, right=1, rarity="COMMON")
+        ))
+        val repo = FakeMatchRepository()
+        val service = MatchService(repo, FakeMatchmakingQueue(), NoopPublisher(), FakeBotMatchService(), provider)
+
+        repo.save(match("cap-left",
+            p1Deck = listOf("strong-left", "x2", "x3", "x4", "x5"),
+            p2Deck = listOf("weak-right",  "y2", "y3", "y4", "y5"),
+            moves = mutableListOf(Move(playerId = "p2", cardId = "weak-right", position = 0)),
+            currentTurn = "p1"
+        ))
+
+        val result = service.makeMove("cap-left", Move(playerId = "p1", cardId = "strong-left", position = 1))
+
+        assertEquals("p1", result.moves.first { it.position == 0 }.playerId,
+            "Card at pos 0 должна принадлежать p1 после захвата слева")
+    }
+
+    @Test
+    fun `capture DOWN - attacker bottom greater than defender top`() {
+        // attacker (bottom=8) at pos 0 attacks (top=1) at pos 3 → captures
+        val provider = FakeCardStatsProvider(mapOf(
+            "strong-bottom" to MoveCardDTO("strong-bottom", "SB", top=1, bottom=8, left=1, right=1, rarity="COMMON"),
+            "weak-top"      to MoveCardDTO("weak-top",      "WT", top=1, bottom=1, left=1, right=1, rarity="COMMON")
+        ))
+        val repo = FakeMatchRepository()
+        val service = MatchService(repo, FakeMatchmakingQueue(), NoopPublisher(), FakeBotMatchService(), provider)
+
+        repo.save(match("cap-down",
+            p1Deck = listOf("strong-bottom", "x2", "x3", "x4", "x5"),
+            p2Deck = listOf("weak-top",      "y2", "y3", "y4", "y5"),
+            moves = mutableListOf(Move(playerId = "p2", cardId = "weak-top", position = 3)),
+            currentTurn = "p1"
+        ))
+
+        val result = service.makeMove("cap-down", Move(playerId = "p1", cardId = "strong-bottom", position = 0))
+
+        assertEquals("p1", result.moves.first { it.position == 3 }.playerId,
+            "Card at pos 3 должна принадлежать p1 после захвата снизу")
+    }
+
+    @Test
+    fun `capture UP - attacker top greater than defender bottom`() {
+        // attacker (top=8) at pos 3 attacks (bottom=1) at pos 0 → captures
+        val provider = FakeCardStatsProvider(mapOf(
+            "strong-top"    to MoveCardDTO("strong-top",    "ST", top=8, bottom=1, left=1, right=1, rarity="COMMON"),
+            "weak-bottom"   to MoveCardDTO("weak-bottom",   "WB", top=1, bottom=1, left=1, right=1, rarity="COMMON")
+        ))
+        val repo = FakeMatchRepository()
+        val service = MatchService(repo, FakeMatchmakingQueue(), NoopPublisher(), FakeBotMatchService(), provider)
+
+        repo.save(match("cap-up",
+            p1Deck = listOf("strong-top", "x2", "x3", "x4", "x5"),
+            p2Deck = listOf("weak-bottom", "y2", "y3", "y4", "y5"),
+            moves = mutableListOf(Move(playerId = "p2", cardId = "weak-bottom", position = 0)),
+            currentTurn = "p1"
+        ))
+
+        val result = service.makeMove("cap-up", Move(playerId = "p1", cardId = "strong-top", position = 3))
+
+        assertEquals("p1", result.moves.first { it.position == 0 }.playerId,
+            "Card at pos 0 должна принадлежать p1 после захвата снизу-вверх")
+    }
+
+    // ─── No-capture edge cases ────────────────────────────────────────────────
+
+    @Test
+    fun `no capture when attacker power equals defender power`() {
+        // equal power → Triple Triad не захватывает при равенстве
+        val provider = FakeCardStatsProvider(mapOf(
+            "equal-a" to MoveCardDTO("equal-a", "EA", top=1, bottom=1, left=1, right=5, rarity="COMMON"),
+            "equal-b" to MoveCardDTO("equal-b", "EB", top=1, bottom=1, left=5, right=1, rarity="COMMON")
+        ))
+        val repo = FakeMatchRepository()
+        val service = MatchService(repo, FakeMatchmakingQueue(), NoopPublisher(), FakeBotMatchService(), provider)
+
+        repo.save(match("no-cap-equal",
+            p1Deck = listOf("equal-a", "x2", "x3", "x4", "x5"),
+            p2Deck = listOf("equal-b", "y2", "y3", "y4", "y5"),
+            moves = mutableListOf(Move(playerId = "p2", cardId = "equal-b", position = 1)),
+            currentTurn = "p1"
+        ))
+
+        val result = service.makeMove("no-cap-equal", Move(playerId = "p1", cardId = "equal-a", position = 0))
+
+        assertEquals("p2", result.moves.first { it.position == 1 }.playerId,
+            "При равенстве карта НЕ должна захватываться")
+    }
+
+    @Test
+    fun `no capture when attacker power is lower than defender`() {
+        val provider = FakeCardStatsProvider(mapOf(
+            "weak-attacker"  to MoveCardDTO("weak-attacker",  "WA", top=1, bottom=1, left=1, right=2, rarity="COMMON"),
+            "strong-defender" to MoveCardDTO("strong-defender","SD", top=1, bottom=1, left=9, right=1, rarity="COMMON")
+        ))
+        val repo = FakeMatchRepository()
+        val service = MatchService(repo, FakeMatchmakingQueue(), NoopPublisher(), FakeBotMatchService(), provider)
+
+        repo.save(match("no-cap-weaker",
+            p1Deck = listOf("weak-attacker", "x2", "x3", "x4", "x5"),
+            p2Deck = listOf("strong-defender", "y2", "y3", "y4", "y5"),
+            moves = mutableListOf(Move(playerId = "p2", cardId = "strong-defender", position = 1)),
+            currentTurn = "p1"
+        ))
+
+        val result = service.makeMove("no-cap-weaker", Move(playerId = "p1", cardId = "weak-attacker", position = 0))
+
+        assertEquals("p2", result.moves.first { it.position == 1 }.playerId,
+            "Слабый атакующий НЕ должен захватывать сильного защитника")
+    }
+
+    @Test
+    fun `no capture of own card`() {
+        // p1 ставит карту с right=9 рядом со своей же own-b (right=1) — захвата быть не должно
+        val provider = FakeCardStatsProvider(mapOf(
+            "own-a"  to MoveCardDTO("own-a",  "OA", top=1, bottom=1, left=1, right=9, rarity="COMMON"),
+            "own-b"  to MoveCardDTO("own-b",  "OB", top=1, bottom=1, left=1, right=1, rarity="COMMON"),
+            "p2card" to MoveCardDTO("p2card", "P2", top=1, bottom=1, left=1, right=1, rarity="COMMON")
+        ))
+        val repo = FakeMatchRepository()
+        val service = MatchService(repo, FakeMatchmakingQueue(), NoopPublisher(), FakeBotMatchService(), provider)
+
+        // own-b уже стоит на pos 1 — принадлежит p1
+        repo.save(match("no-self-cap",
+            p1Deck = listOf("own-a", "own-b", "x3", "x4", "x5"),
+            p2Deck = listOf("p2card", "y2", "y3", "y4", "y5"),
+            moves = mutableListOf(
+                Move(playerId = "p1", cardId = "own-b", position = 1)
+            ),
+            currentTurn = "p1"
+        ))
+
+        // p1 ставит own-a на pos 0 — right=9 > left=1 у own-b, но own-b своя → не захватывается
+        val result = service.makeMove("no-self-cap", Move(playerId = "p1", cardId = "own-a", position = 0))
+
+        assertEquals("p1", result.moves.first { it.position == 1 }.playerId,
+            "Своя карта p1 у pos 1 НЕ должна быть захвачена своей же own-a")
+    }
+
+    // ─── Chain capture ────────────────────────────────────────────────────────
+
+    @Test
+    fun `chain capture - one card captures multiple adjacent opponents simultaneously`() {
+        //  Доска:        [0][p2:pos1][2]
+        //                [p2:pos3][center:pos4][5]
+        //                [6][7][8]
+        //
+        //  p1 ставит карту с top=8, left=8 на pos 4 (центр).
+        //  У pos 3 (LEFT от центра)  — карта p2 с right=1  → attacker.left=8 > defender.right=1 → захват.
+        //  У pos 1 (UP   от центра)  — карта p2 с bottom=1 → attacker.top=8  > defender.bottom=1 → захват.
+        val provider = FakeCardStatsProvider(mapOf(
+            "multi-attacker" to MoveCardDTO("multi-attacker", "MA", top=8, bottom=1, left=8, right=1, rarity="COMMON"),
+            "weak-left"      to MoveCardDTO("weak-left",      "WL", top=1, bottom=1, left=1, right=1, rarity="COMMON"),
+            "weak-top"       to MoveCardDTO("weak-top",       "WT", top=1, bottom=1, left=1, right=1, rarity="COMMON")
+        ))
+        val repo = FakeMatchRepository()
+        val service = MatchService(repo, FakeMatchmakingQueue(), NoopPublisher(), FakeBotMatchService(), provider)
+
+        repo.save(match("chain-cap",
+            p1Deck = listOf("multi-attacker", "x2", "x3", "x4", "x5"),
+            p2Deck = listOf("weak-left", "weak-top", "y3", "y4", "y5"),
+            moves = mutableListOf(
+                Move(playerId = "p2", cardId = "weak-left", position = 3),  // слева от центра
+                Move(playerId = "p2", cardId = "weak-top",  position = 1)   // сверху от центра
+            ),
+            currentTurn = "p1"
+        ))
+
+        val result = service.makeMove("chain-cap", Move(playerId = "p1", cardId = "multi-attacker", position = 4))
+
+        assertEquals("p1", result.moves.first { it.position == 3 }.playerId,
+            "Карта p2 слева (pos 3) должна быть захвачена")
+        assertEquals("p1", result.moves.first { it.position == 1 }.playerId,
+            "Карта p2 сверху (pos 1) должна быть захвачена")
+    }
 }
+
+private fun match(
+    id: String,
+    p1Deck: List<String> = listOf("a", "b", "c", "d", "e"),
+    p2Deck: List<String> = listOf("f", "g", "h", "i", "j"),
+    moves: MutableList<Move> = mutableListOf(),
+    currentTurn: String = "p1"
+) = Match(
+    id = id,
+    player1Id = "p1",
+    player2Id = "p2",
+    player1Deck = p1Deck,
+    player2Deck = p2Deck,
+    status = MatchStatus.IN_PROGRESS,
+    currentTurn = currentTurn,
+    moves = moves,
+    startedAt = Instant.now()
+)
 
 private class FakeCardStatsProvider(
     private val stats: Map<String, MoveCardDTO>
@@ -308,7 +538,7 @@ private class FakeMatchmakingQueue : MatchmakingQueue {
 
 private class NoopPublisher : MessagePublisher {
     override fun publishMatchFound(matchId: String, playerId: String, opponentId: String) = Unit
-    override fun publishMoveMade(matchId: String, move: Any) = Unit
+    override fun publishMoveMade(matchId: String, newMove: Move, updatedMatch: Match) = Unit
     override fun publishMatchFinished(matchId: String, result: Any) = Unit
     override fun publishError(playerId: String, error: String) = Unit
 }
