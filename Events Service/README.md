@@ -4,18 +4,17 @@
 
 ## Что реализовано
 
-- `GET /api/v1/season/current` — данные текущего сезона, топ игроков, позиция текущего пользователя.
-- `PUT /api/v1/admin/season` — создать/обновить активный сезон (`X-Admin-Token`).
-- `POST /api/v1/admin/season/rollover` — закрыть текущий и открыть новый сезон с reset рейтинга.
-- `POST /api/v1/admin/season/stats` — upsert сезонной статистики игрока (для наполнения таблицы).
+- `GET /api/v1/season/current` — данные текущего сезона, топ игроков, позиция текущего пользователя (требует JWT).
+- `PUT /api/v1/admin/season` — создать/обновить активный сезон (требует JWT).
+- `POST /api/v1/admin/season/rollover` — закрыть текущий и открыть новый сезон с reset рейтинга (требует JWT).
+- `POST /api/v1/admin/season/stats` — upsert сезонной статистики игрока (требует JWT).
 
 ## Основные настройки
 
 `src/main/resources/application.yaml`:
 
 - `server.port=8085`
-- `events.auth.jwt-secret`
-- `events.auth.admin-token`
+- `events.auth.jwt-secret` — секрет для проверки JWT подписей
 
 ## Локальный запуск
 

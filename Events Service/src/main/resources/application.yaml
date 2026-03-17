@@ -41,5 +41,4 @@ springdoc:
 events:
   auth:
     jwt-secret: ${EVENTS_AUTH_JWT_SECRET:replace-this-with-at-least-32-characters-secret}
-    admin-token: ${EVENTS_ADMIN_TOKEN:local-admin-token}
 

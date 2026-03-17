@@ -14,5 +14,4 @@ spring:
 events:
   auth:
     jwt-secret: test-secret-for-events-service-at-least-32
-    admin-token: test-admin-token
 

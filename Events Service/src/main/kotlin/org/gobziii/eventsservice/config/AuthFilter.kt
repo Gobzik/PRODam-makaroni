@@ -20,7 +20,6 @@ class AuthFilter(
             path.startsWith("/v3/api-docs") ||
             path.startsWith("/swagger-ui") ||
             path.startsWith("/swagger-resources") ||
-            path.startsWith("/api/v1/admin") ||
             method == "OPTIONS"
     }
 

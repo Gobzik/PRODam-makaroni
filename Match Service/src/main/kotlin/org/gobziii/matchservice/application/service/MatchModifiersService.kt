@@ -7,12 +7,9 @@ import kotlin.random.Random
 @Service
 class MatchModifiersService {
     companion object {
+        // Только реализованные модификации
         val VALID_MODIFIERS = setOf(
-            "OPEN",
-            "SUDDEN_DEATH",
-            "REVERSE",
             "PLUS",
-            "SAME",
             "COMBO",
             "ELEMENTAL"
         )
