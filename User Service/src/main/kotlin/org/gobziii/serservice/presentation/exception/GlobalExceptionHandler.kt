@@ -1,6 +1,7 @@
 package org.gobziii.serservice.presentation.exception
 
 import org.gobziii.serservice.domain.exception.ForbiddenException
+import org.gobziii.serservice.domain.exception.ConflictException
 import org.gobziii.serservice.domain.exception.NotFoundException
 import org.gobziii.serservice.domain.exception.TooManyRequestsException
 import org.gobziii.serservice.domain.exception.UnauthorizedException
@@ -35,6 +36,9 @@ class GlobalExceptionHandler {
     @ExceptionHandler(ForbiddenException::class)
     fun handleForbidden(ex: ForbiddenException): ResponseEntity<ErrorResponse> = error(HttpStatus.FORBIDDEN, ex.message ?: "Forbidden")
 
+    @ExceptionHandler(ConflictException::class)
+    fun handleConflict(ex: ConflictException): ResponseEntity<ErrorResponse> = error(HttpStatus.CONFLICT, ex.message ?: "Conflict")
+
     @ExceptionHandler(NotFoundException::class)
     fun handleNotFound(ex: NotFoundException): ResponseEntity<ErrorResponse> = error(HttpStatus.NOT_FOUND, ex.message ?: "Not found")
 
@@ -57,6 +61,9 @@ class GlobalExceptionHandler {
                 rawMessage.contains("users_email_key", ignoreCase = true) ||
                 (rawMessage.contains("email", ignoreCase = true) && rawMessage.contains("duplicate", ignoreCase = true)) ->
                 "Email is already registered"
+            rawMessage.contains("uq_users_display_name_ci", ignoreCase = true) ||
+                (rawMessage.contains("display_name", ignoreCase = true) && rawMessage.contains("duplicate", ignoreCase = true)) ->
+                "Display name is already taken"
             else -> "Request violates data constraints"
         }
         return error(HttpStatus.BAD_REQUEST, message)

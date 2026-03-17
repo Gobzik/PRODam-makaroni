@@ -16,6 +16,7 @@ import org.gobziii.catalogservice.presentation.dto.CardResponse
 import org.gobziii.catalogservice.presentation.dto.CreateCardRequest
 import org.gobziii.catalogservice.presentation.dto.PatchCardRequest
 import org.gobziii.catalogservice.presentation.exception.NotFoundException
+import org.springframework.web.multipart.MultipartFile
 import org.springframework.data.domain.PageRequest
 import org.springframework.data.domain.Sort
 import org.springframework.stereotype.Service
@@ -26,6 +27,8 @@ class CatalogService(
     private val cardVersionRepository: CardVersionJpaRepository,
     private val balancePatchRepository: BalancePatchJpaRepository,
     private val cacheService: CatalogCacheService,
+    private val artworkStorageService: CardArtworkStorageService,
+    private val presignedUrlService: CardPresignedUrlService,
     private val objectMapper: ObjectMapper,
     private val balanceRules: BalanceRules,
     private val rarityRules: RarityRules
@@ -45,7 +48,8 @@ class CatalogService(
             rightPower = request.rightPower,
             bottomPower = request.bottomPower,
             leftPower = request.leftPower,
-            artworkUrl = request.artworkUrl?.trim()?.ifBlank { null }
+            artworkUrl = request.artworkUrl?.trim()?.ifBlank { null },
+            element = request.element?.trim()?.uppercase()?.ifBlank { null }
         )
         validateCard(card)
 
@@ -98,7 +102,13 @@ class CatalogService(
         request.rightPower?.let { card.rightPower = it }
         request.bottomPower?.let { card.bottomPower = it }
         request.leftPower?.let { card.leftPower = it }
-        request.artworkUrl?.let { card.artworkUrl = it }
+        request.artworkUrl?.let {
+            val previousObjectKey = card.artworkObjectKey
+            card.artworkUrl = it.trim().ifBlank { null }
+            card.artworkObjectKey = null
+            artworkStorageService.delete(previousObjectKey)
+        }
+        request.element?.let { card.element = it.trim().uppercase().ifBlank { null } }
 
         validateCard(card)
         card.version += 1
@@ -124,6 +134,50 @@ class CatalogService(
     }
 
     @Transactional
+    fun uploadCardArtwork(cardId: String, file: MultipartFile): CardResponse {
+        val card = cardRepository.findForUpdateById(cardId)
+            ?: throw NotFoundException("Card '$cardId' not found")
+
+        val previousObjectKey = card.artworkObjectKey
+        val uploaded = artworkStorageService.upload(card.id, file)
+
+        card.artworkObjectKey = uploaded.objectKey
+        card.artworkUrl = uploaded.publicUrl
+        card.version += 1
+        val saved = cardRepository.save(card)
+
+        cardVersionRepository.save(CardVersionEntity(
+            cardId = saved.id,
+            version = saved.version,
+            snapshot = objectMapper.writeValueAsString(saved.toResponse())
+        ))
+
+        if (previousObjectKey != null && previousObjectKey != uploaded.objectKey) {
+            artworkStorageService.delete(previousObjectKey)
+        }
+
+        val response = saved.toResponse()
+        cacheService.evictByCardId(saved.id)
+        cacheService.putCard(response)
+        return response
+    }
+
+    @Transactional
+    fun deleteCard(cardId: String) {
+        val normalizedId = cardId.trim()
+        if (normalizedId.isBlank()) {
+            throw IllegalArgumentException("cardId must not be blank")
+        }
+
+        val card = cardRepository.findById(normalizedId)
+            .orElseThrow { NotFoundException("Card '$normalizedId' not found") }
+
+        artworkStorageService.delete(card.artworkObjectKey)
+        cardRepository.delete(card)
+        cacheService.evictByCardId(normalizedId)
+    }
+
+    @Transactional
     fun getCardsByIds(ids: List<String>): List<CardResponse> {
         if (ids.isEmpty()) return emptyList()
         return cardRepository.findAllById(ids).map { it.toResponse() }
@@ -142,6 +196,7 @@ class CatalogService(
         rightPower = rightPower,
         bottomPower = bottomPower,
         leftPower = leftPower,
-        artworkUrl = artworkUrl
+        artworkUrl = presignedUrlService.toPresignedUrlIfEnabled(artworkUrl),
+        element = element
     )
 }

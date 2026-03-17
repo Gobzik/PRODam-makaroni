@@ -18,7 +18,7 @@ spring:
 catalog:
   cache:
     enabled: false
-  admin:
-    internal-token: test-token
+  storage:
+    enabled: false
 
 

@@ -21,6 +21,7 @@ import org.gobziii.serservice.infrastructure.service.JwtService
 import org.gobziii.serservice.presentation.dto.LoginRequest
 import org.gobziii.serservice.presentation.dto.RegisterRequest
 import org.gobziii.serservice.presentation.dto.TokenResponse
+import org.slf4j.LoggerFactory
 import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -42,7 +43,16 @@ class AuthService(
     private val catalogClient: CatalogClient
 ) {
     companion object {
-        private val DEFAULT_STARTER_CARDS = listOf("CARD_001", "CARD_002", "CARD_003", "CARD_004", "CARD_005")
+        private val log = LoggerFactory.getLogger(AuthService::class.java)
+
+        /** ID стартовых карт из каталога. Выдаются каждому новому пользователю. */
+        val STARTER_CARD_IDS = listOf(
+            "gosuslugi",
+            "yandex",
+            "2gis",
+            "wildberries",
+            "tbank"
+        )
     }
 
     fun register(request: RegisterRequest, requestId: String): TokenResponse {
@@ -52,13 +62,17 @@ class AuthService(
             throw ValidationException("Email is already registered")
         }
         validatePassword(rawPassword)
+        val displayName = request.displayName?.trim()?.ifBlank { null } ?: defaultDisplayName(email)
+        if (userRepository.existsByDisplayNameIgnoreCase(displayName)) {
+            throw ValidationException("Display name is already taken")
+        }
 
         val user = userRepository.save(
             UserEntity(
                 email = email,
                 passwordHash = passwordEncoder.encode(rawPassword!!) ?: throw ValidationException("Failed to encode password"),
                 status = UserStatus.ACTIVE,
-                displayName = request.displayName?.trim()?.ifBlank { null } ?: defaultDisplayName(email)
+                displayName = displayName
             )
         )
         provisionStarterData(user.id)
@@ -111,7 +125,7 @@ class AuthService(
     private fun provisionStarterData(userId: String) {
         progressRepository.save(PlayerProgressEntity(userId = userId))
 
-        val starterCards = DEFAULT_STARTER_CARDS
+        val starterCards = resolveStarterCardsFromCatalog()
 
         // Cards placed into the initial deck must be unlocked for the user.
         unlockCardsForDeck(userId, starterCards)
@@ -124,6 +138,16 @@ class AuthService(
                 isActive = true
             )
         )
+    }
+
+    private fun resolveStarterCardsFromCatalog(): List<String> {
+        val catalogStarterIds = catalogClient.fetchCardsByIds(STARTER_CARD_IDS).map { it.id }.toSet()
+        val missing = STARTER_CARD_IDS.filter { it !in catalogStarterIds }
+        if (missing.isNotEmpty()) {
+            log.error("Starter cards are missing in catalog: {}", missing)
+            throw ValidationException("Starter cards are not configured in catalog: $missing")
+        }
+        return STARTER_CARD_IDS
     }
 
     private fun unlockCardsForDeck(userId: String, cardIds: List<String>) {

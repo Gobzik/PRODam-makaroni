@@ -8,6 +8,8 @@ interface UserJpaRepository : JpaRepository<UserEntity, String> {
     fun findByEmailIgnoreCase(email: String): Optional<UserEntity>
     fun existsByEmailIgnoreCase(email: String): Boolean
     fun findFirstByDisplayNameIgnoreCase(displayName: String): Optional<UserEntity>
+    fun existsByDisplayNameIgnoreCase(displayName: String): Boolean
+    fun existsByDisplayNameIgnoreCaseAndIdNot(displayName: String, id: String): Boolean
     fun findByIdIn(ids: Collection<String>): List<UserEntity>
 }
 

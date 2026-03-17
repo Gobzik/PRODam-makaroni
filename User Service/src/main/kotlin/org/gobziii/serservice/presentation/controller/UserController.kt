@@ -9,9 +9,11 @@ import io.swagger.v3.oas.annotations.media.Schema
 import io.swagger.v3.oas.annotations.responses.ApiResponse
 import io.swagger.v3.oas.annotations.responses.ApiResponses
 import io.swagger.v3.oas.annotations.security.SecurityRequirement
+import org.gobziii.serservice.application.service.SeasonService
 import org.gobziii.serservice.application.service.UserService
 import org.gobziii.serservice.config.AuthProperties
 import org.gobziii.serservice.domain.exception.UnauthorizedException
+import org.gobziii.serservice.presentation.dto.CurrentSeasonResponse
 import org.gobziii.serservice.presentation.dto.UserCardCatalogResponse
 import org.gobziii.serservice.presentation.dto.AddUserCardRequest
 import org.gobziii.serservice.presentation.dto.AddUserCardResponse
@@ -19,7 +21,12 @@ import org.gobziii.serservice.presentation.dto.DeckResponse
 import org.gobziii.serservice.presentation.dto.ErrorResponse
 import org.gobziii.serservice.presentation.dto.AddFriendRequest
 import org.gobziii.serservice.presentation.dto.FriendResponse
+import org.gobziii.serservice.presentation.dto.FriendRequestResponse
+import org.gobziii.serservice.presentation.dto.FriendProfileResponse
+import org.gobziii.serservice.presentation.dto.InternalFriendMatchContextRequest
+import org.gobziii.serservice.presentation.dto.InternalFriendMatchContextResponse
 import org.gobziii.serservice.presentation.dto.InternalMatchProgressSyncRequest
+import org.gobziii.serservice.presentation.dto.LeaderboardResponse
 import org.gobziii.serservice.presentation.dto.ProgressResponse
 import org.gobziii.serservice.presentation.dto.UpsertDeckRequest
 import org.springframework.http.ResponseEntity
@@ -31,6 +38,7 @@ import java.util.UUID
 @SecurityRequirement(name = "bearerAuth")
 class UserController(
     private val userService: UserService,
+    private val seasonService: SeasonService,
     private val authProperties: AuthProperties
 ) {
 
@@ -114,6 +122,63 @@ class UserController(
         return ResponseEntity.ok(userService.getProgress(userId))
     }
 
+    @GetMapping("/season/current")
+    @Operation(
+        tags = ["Season"],
+        summary = "Текущий сезон и рейтинг",
+        description = "Возвращает данные активного сезона: дату окончания, позицию и рейтинг текущего игрока, топ-N игроков."
+    )
+    @ApiResponses(
+        value = [
+            ApiResponse(responseCode = "200", description = "Данные сезона получены", content = [Content(schema = Schema(implementation = CurrentSeasonResponse::class))]),
+            ApiResponse(responseCode = "401", description = "Проблема с access token", content = [Content(schema = Schema(implementation = ErrorResponse::class))]),
+            ApiResponse(responseCode = "404", description = "Активный сезон не найден", content = [Content(schema = Schema(implementation = ErrorResponse::class))])
+        ]
+    )
+    fun getCurrentSeason(
+        @Parameter(hidden = true) @RequestAttribute("userId") userId: String,
+        @Parameter(description = "Размер топ-листа (1..200)", example = "50")
+        @RequestParam(defaultValue = "50") topSize: Int
+    ): ResponseEntity<CurrentSeasonResponse> {
+        return ResponseEntity.ok(seasonService.getCurrentSeason(userId, topSize))
+    }
+
+    @GetMapping("/players/leaderboard")
+    @Operation(
+        tags = ["Players"],
+        summary = "Лидерборд игроков",
+        description = "Возвращает рейтинг игроков с фильтрацией и сортировкой по выбранному признаку"
+    )
+    fun getLeaderboard(
+        @RequestParam(required = false) username: String?,
+        @RequestParam(required = false) minRating: Int?,
+        @RequestParam(required = false) maxRating: Int?,
+        @RequestParam(required = false) minWins: Int?,
+        @RequestParam(required = false) maxWins: Int?,
+        @RequestParam(required = false) minLevel: Int?,
+        @RequestParam(required = false) maxLevel: Int?,
+        @RequestParam(defaultValue = "rating") sortBy: String,
+        @RequestParam(defaultValue = "desc") sortDir: String,
+        @RequestParam(defaultValue = "50") limit: Int,
+        @RequestParam(defaultValue = "0") offset: Int
+    ): ResponseEntity<LeaderboardResponse> {
+        return ResponseEntity.ok(
+            userService.getLeaderboard(
+                username,
+                minRating,
+                maxRating,
+                minWins,
+                maxWins,
+                minLevel,
+                maxLevel,
+                sortBy,
+                sortDir,
+                limit,
+                offset
+            )
+        )
+    }
+
     @PostMapping("/internal/progress/match-result")
     @Operation(
         tags = ["Internal"],
@@ -129,6 +194,22 @@ class UserController(
         }
         userService.applyMatchProgressSync(request)
         return ResponseEntity.noContent().build()
+    }
+
+    @PostMapping("/internal/social/friend-match-context")
+    @Operation(
+        tags = ["Internal"],
+        summary = "Получить контекст friend-матча",
+        description = "Внутренний endpoint для Match Service"
+    )
+    fun getInternalFriendMatchContext(
+        @RequestHeader(name = "X-Internal-Token", required = false) internalToken: String?,
+        @Valid @RequestBody request: InternalFriendMatchContextRequest
+    ): ResponseEntity<InternalFriendMatchContextResponse> {
+        if (internalToken != authProperties.internalAuditToken) {
+            throw UnauthorizedException("Invalid internal token")
+        }
+        return ResponseEntity.ok(userService.buildInternalFriendMatchContext(request.challengerId, request.friendId))
     }
 
     @GetMapping("/decks")
@@ -256,43 +337,57 @@ class UserController(
     }
 
 
-    @GetMapping("/players/{playerId}/friends")
-    @Operation(tags = ["Social"], summary = "Получить друзей", description = "Возвращает список друзей игрока")
+    @GetMapping("/players/me/friends")
+    @Operation(tags = ["Social"], summary = "Получить друзей", description = "Возвращает список друзей текущего игрока")
     fun getFriends(
-        @PathVariable playerId: String,
         @Parameter(hidden = true) @RequestAttribute("userId") userId: String
     ): ResponseEntity<List<FriendResponse>> {
-        requireSelfAccess(playerId, userId)
-        return ResponseEntity.ok(userService.getFriends(playerId))
+        return ResponseEntity.ok(userService.getFriends(userId))
     }
 
-    @PostMapping("/players/{playerId}/friends")
-    @Operation(tags = ["Social"], summary = "Добавить друга", description = "Добавляет друга по username")
+    @PostMapping("/players/me/friends")
+    @Operation(tags = ["Social"], summary = "Отправить заявку в друзья", description = "Создает заявку в друзья по username для текущего игрока")
     fun addFriend(
-        @PathVariable playerId: String,
         @Parameter(hidden = true) @RequestAttribute("userId") userId: String,
         @Valid @RequestBody request: AddFriendRequest
-    ): ResponseEntity<FriendResponse> {
-        requireSelfAccess(playerId, userId)
-        return ResponseEntity.ok(userService.addFriend(playerId, request.username))
+    ): ResponseEntity<FriendRequestResponse> {
+        return ResponseEntity.ok(userService.addFriend(userId, request.username))
     }
 
-    @DeleteMapping("/players/{playerId}/friends/{friendId}")
-    @Operation(tags = ["Social"], summary = "Удалить друга", description = "Удаляет друга игрока по numeric friendId")
+    @GetMapping("/players/me/friend-requests/incoming")
+    @Operation(tags = ["Social"], summary = "Посмотреть входящие заявки", description = "Возвращает список входящих заявок в друзья для текущего игрока")
+    fun getIncomingFriendRequests(
+        @Parameter(hidden = true) @RequestAttribute("userId") userId: String
+    ): ResponseEntity<List<FriendRequestResponse>> {
+        return ResponseEntity.ok(userService.getIncomingFriendRequests(userId))
+    }
+
+    @PostMapping("/players/me/friend-requests/{requesterId}/accept")
+    @Operation(tags = ["Social"], summary = "Принять заявку в друзья", description = "Подтверждает входящую заявку в друзья от requesterId")
+    fun acceptFriendRequest(
+        @PathVariable requesterId: String,
+        @Parameter(hidden = true) @RequestAttribute("userId") userId: String
+    ): ResponseEntity<FriendResponse> {
+        return ResponseEntity.ok(userService.acceptFriendRequest(userId, requesterId))
+    }
+
+    @DeleteMapping("/players/me/friends/{friendId}")
+    @Operation(tags = ["Social"], summary = "Удалить друга", description = "Удаляет друга текущего игрока по userId друга")
     fun deleteFriend(
-        @PathVariable playerId: String,
-        @PathVariable friendId: Long,
+        @PathVariable friendId: String,
         @Parameter(hidden = true) @RequestAttribute("userId") userId: String
     ): ResponseEntity<Void> {
-        requireSelfAccess(playerId, userId)
-        userService.removeFriend(playerId, friendId)
+        userService.removeFriend(userId, friendId)
         return ResponseEntity.noContent().build()
     }
 
-    private fun requireSelfAccess(pathPlayerId: String, authUserId: String) {
-        if (pathPlayerId != authUserId) {
-            throw org.gobziii.serservice.domain.exception.ForbiddenException("Access denied for playerId=$pathPlayerId")
-        }
+    @GetMapping("/players/me/friends/{friendId}/profile")
+    @Operation(tags = ["Social"], summary = "Профиль друга", description = "Возвращает профиль игрока только если он в друзьях")
+    fun getFriendProfile(
+        @PathVariable friendId: String,
+        @Parameter(hidden = true) @RequestAttribute("userId") userId: String
+    ): ResponseEntity<FriendProfileResponse> {
+        return ResponseEntity.ok(userService.getFriendProfile(userId, friendId))
     }
 }
 

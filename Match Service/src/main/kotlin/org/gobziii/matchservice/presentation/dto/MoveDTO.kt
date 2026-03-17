@@ -48,5 +48,6 @@ data class MoveCardDTO(
     val bottom: Int,
     val left: Int,
     val right: Int,
-    val rarity: String
+    val rarity: String,
+    val element: String? = null
 )

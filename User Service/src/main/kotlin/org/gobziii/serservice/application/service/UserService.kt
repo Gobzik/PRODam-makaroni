@@ -4,10 +4,12 @@ import org.gobziii.serservice.domain.exception.NotFoundException
 import org.gobziii.serservice.domain.exception.ValidationException
 import org.gobziii.serservice.infrastructure.persistence.entity.CardOwnershipEntity
 import org.gobziii.serservice.infrastructure.persistence.entity.DeckEntity
+import org.gobziii.serservice.infrastructure.persistence.entity.FriendRequestEntity
 import org.gobziii.serservice.infrastructure.persistence.entity.MatchProgressSyncEntity
 import org.gobziii.serservice.infrastructure.persistence.entity.PlayerFriendEntity
 import org.gobziii.serservice.infrastructure.persistence.repository.CardOwnershipJpaRepository
 import org.gobziii.serservice.infrastructure.persistence.repository.DeckJpaRepository
+import org.gobziii.serservice.infrastructure.persistence.repository.FriendRequestJpaRepository
 import org.gobziii.serservice.infrastructure.persistence.repository.MatchProgressSyncJpaRepository
 import org.gobziii.serservice.infrastructure.persistence.repository.PlayerProgressJpaRepository
 import org.gobziii.serservice.infrastructure.persistence.repository.PlayerFriendJpaRepository
@@ -19,11 +21,18 @@ import org.gobziii.serservice.infrastructure.service.MatchClient
 import org.gobziii.serservice.presentation.dto.AchievementResponse
 import org.gobziii.serservice.presentation.dto.AddUserCardResponse
 import org.gobziii.serservice.presentation.dto.FriendResponse
+import org.gobziii.serservice.presentation.dto.FriendProfileResponse
+import org.gobziii.serservice.presentation.dto.FriendRequestResponse
 import org.gobziii.serservice.presentation.dto.InternalMatchProgressSyncRequest
+import org.gobziii.serservice.presentation.dto.InternalFriendMatchContextResponse
+import org.gobziii.serservice.presentation.dto.LeaderboardEntryResponse
+import org.gobziii.serservice.presentation.dto.LeaderboardResponse
+import org.gobziii.serservice.presentation.dto.LeaderboardSortBy
 import org.gobziii.serservice.presentation.dto.PlayerCardResponse
 import org.gobziii.serservice.presentation.dto.PlayerDeckResponse
 import org.gobziii.serservice.presentation.dto.PlayerProfileResponse
 import org.gobziii.serservice.presentation.dto.PlayerProgressDetailedResponse
+import org.gobziii.serservice.presentation.dto.SortDirection
 import org.gobziii.serservice.presentation.dto.UserCardCatalogResponse
 import org.gobziii.serservice.presentation.dto.DeckResponse
 import org.gobziii.serservice.presentation.dto.ProfileResponse
@@ -46,15 +55,32 @@ class UserService(
     private val progressRepository: PlayerProgressJpaRepository,
     private val matchProgressSyncRepository: MatchProgressSyncJpaRepository,
     private val friendRepository: PlayerFriendJpaRepository,
+    private val friendRequestRepository: FriendRequestJpaRepository,
     private val refreshTokenRepository: RefreshTokenJpaRepository,
     private val catalogClient: CatalogClient,
     private val matchClient: MatchClient,
-    private val auditService: AuditService
+    private val auditService: AuditService,
+    private val seasonService: SeasonService? = null
 ) {
+    private data class LeaderboardCandidate(
+        val userId: String,
+        val username: String,
+        val avatarUrl: String?,
+        val rating: Int,
+        val wins: Int,
+        val losses: Int,
+        val winRate: Float,
+        val matchesPlayed: Int,
+        val level: Int,
+        val coins: Int,
+        val updatedAt: Instant
+    )
+
     companion object {
         private const val WIN_EXPERIENCE = 50
         private const val DRAW_EXPERIENCE = 20
         private const val LOSS_EXPERIENCE = 10
+        private const val LEADERBOARD_MAX_LIMIT = 100
     }
 
     fun getProfile(userId: String): ProfileResponse {
@@ -64,7 +90,13 @@ class UserService(
 
     fun updateProfile(userId: String, requestId: String, request: UpdateProfileRequest): ProfileResponse {
         val user = userRepository.findById(userId).orElseThrow { NotFoundException("User not found") }
-        request.displayName?.let { user.displayName = it }
+        request.displayName?.let {
+            val normalizedDisplayName = it.trim()
+            if (userRepository.existsByDisplayNameIgnoreCaseAndIdNot(normalizedDisplayName, userId)) {
+                throw ValidationException("Display name is already taken")
+            }
+            user.displayName = normalizedDisplayName
+        }
         request.avatarUrl?.let { user.avatarUrl = it }
         userRepository.save(user)
 
@@ -132,7 +164,7 @@ class UserService(
         val cards = cardsRepository.findByUserId(userId)
 
         return ProgressResponse(
-            id = stableNumericId(user.id),
+            userId = user.id,
             username = user.displayName,
             avatarUrl = user.avatarUrl,
             rankTitle = rankTitle(progress.rating),
@@ -146,6 +178,115 @@ class UserService(
             level = progress.level,
             experience = progress.experience,
             updatedAt = progress.updatedAt
+        )
+    }
+
+    fun getLeaderboard(
+        usernameQuery: String?,
+        minRating: Int?,
+        maxRating: Int?,
+        minWins: Int? = null,
+        maxWins: Int? = null,
+        minLevel: Int? = null,
+        maxLevel: Int? = null,
+        sortByRaw: String,
+        sortDirRaw: String,
+        limit: Int,
+        offset: Int
+    ): LeaderboardResponse {
+        if (limit !in 1..LEADERBOARD_MAX_LIMIT) {
+            throw ValidationException("limit must be in range 1..$LEADERBOARD_MAX_LIMIT")
+        }
+        if (offset < 0) {
+            throw ValidationException("offset must be >= 0")
+        }
+        if (minRating != null && minRating < 0) {
+            throw ValidationException("minRating must be >= 0")
+        }
+        if (maxRating != null && maxRating < 0) {
+            throw ValidationException("maxRating must be >= 0")
+        }
+        if (minRating != null && maxRating != null && minRating > maxRating) {
+            throw ValidationException("minRating must be <= maxRating")
+        }
+        validateNonNegativeRange("wins", minWins, maxWins)
+        validateNonNegativeRange("level", minLevel, maxLevel)
+
+        val sortBy = parseSortBy(sortByRaw)
+        val sortDir = parseSortDir(sortDirRaw)
+        val normalizedQuery = usernameQuery?.trim()?.takeIf { it.isNotBlank() }
+
+        val allProgress = progressRepository.findAll()
+        if (allProgress.isEmpty()) {
+            return LeaderboardResponse(
+                total = 0,
+                limit = limit,
+                offset = offset,
+                sortBy = sortBy,
+                sortDir = sortDir,
+                items = emptyList()
+            )
+        }
+
+        val usersById = userRepository.findByIdIn(allProgress.map { it.userId }.distinct()).associateBy { it.id }
+
+        val filtered = allProgress.asSequence()
+            .mapNotNull { progress ->
+                val user = usersById[progress.userId] ?: return@mapNotNull null
+                LeaderboardCandidate(
+                    userId = user.id,
+                    username = user.displayName,
+                    avatarUrl = user.avatarUrl,
+                    rating = progress.rating,
+                    wins = progress.wins,
+                    losses = progress.losses,
+                    winRate = calculateWinRate(progress.wins, progress.losses),
+                    matchesPlayed = progress.matchesPlayed,
+                    level = progress.level,
+                    coins = progress.coins,
+                    updatedAt = progress.updatedAt
+                )
+            }
+            .filter { candidate ->
+                (normalizedQuery == null || candidate.username.contains(normalizedQuery, ignoreCase = true)) &&
+                    (minRating == null || candidate.rating >= minRating) &&
+                    (maxRating == null || candidate.rating <= maxRating) &&
+                    (minWins == null || candidate.wins >= minWins) &&
+                    (maxWins == null || candidate.wins <= maxWins) &&
+                    (minLevel == null || candidate.level >= minLevel) &&
+                    (maxLevel == null || candidate.level <= maxLevel)
+            }
+            .toMutableList()
+
+        sortLeaderboard(filtered, sortBy, sortDir)
+
+        val total = filtered.size
+        val paged = filtered.drop(offset).take(limit)
+        val items = paged.mapIndexed { index, candidate ->
+            LeaderboardEntryResponse(
+                position = offset + index + 1,
+                userId = candidate.userId,
+                username = candidate.username,
+                avatarUrl = candidate.avatarUrl,
+                rankTitle = rankTitle(candidate.rating),
+                rating = candidate.rating,
+                wins = candidate.wins,
+                losses = candidate.losses,
+                winRate = candidate.winRate,
+                matchesPlayed = candidate.matchesPlayed,
+                level = candidate.level,
+                coins = candidate.coins,
+                updatedAt = candidate.updatedAt
+            )
+        }
+
+        return LeaderboardResponse(
+            total = total,
+            limit = limit,
+            offset = offset,
+            sortBy = sortBy,
+            sortDir = sortDir,
+            items = items
         )
     }
 
@@ -186,6 +327,12 @@ class UserService(
         }
 
         progressRepository.save(progress)
+        seasonService?.updatePlayerSeasonStats(
+            userId = request.playerId,
+            newRating = progress.rating,
+            winsDelta = winsDelta,
+            lossesDelta = lossesDelta
+        )
         matchProgressSyncRepository.save(
             MatchProgressSyncEntity(
                 id = syncId,
@@ -196,17 +343,18 @@ class UserService(
     }
 
     fun getDecks(userId: String): List<DeckResponse> {
-        return deckRepository.findByUserId(userId).map { it.toResponse() }
+        return ensureAtLeastOneActiveDeck(userId).map { it.toResponse() }
     }
 
     fun createDeck(userId: String, requestId: String, request: UpsertDeckRequest): DeckResponse {
-        validateCardOwnership(userId, request.cardIds)
+        validateDeckCardsForUser(userId, request.cardIds)
+        val existingDecks = deckRepository.findByUserId(userId)
         val created = deckRepository.save(
             DeckEntity(
                 userId = userId,
                 name = request.name,
                 cardIds = request.cardIds.joinToString(","),
-                isActive = false
+                isActive = existingDecks.none { it.isActive }
             )
         )
         auditService.write(userId, requestId, "DECK_CREATED", mapOf("deckId" to created.id))
@@ -216,7 +364,7 @@ class UserService(
     fun updateDeck(userId: String, deckId: String, requestId: String, request: UpsertDeckRequest): DeckResponse {
         val deck = deckRepository.findById(deckId).orElseThrow { NotFoundException("Deck not found") }
         if (deck.userId != userId) throw NotFoundException("Deck not found")
-        validateCardOwnership(userId, request.cardIds)
+        validateDeckCardsForUser(userId, request.cardIds)
 
         deck.name = request.name
         deck.cardIds = request.cardIds.joinToString(",")
@@ -227,7 +375,7 @@ class UserService(
     }
 
     fun activateDeck(userId: String, deckId: String, requestId: String): DeckResponse {
-        val decks = deckRepository.findByUserId(userId)
+        val decks = ensureAtLeastOneActiveDeck(userId)
         val target = decks.firstOrNull { it.id == deckId } ?: throw NotFoundException("Deck not found")
 
         decks.forEach { it.isActive = it.id == deckId }
@@ -238,9 +386,20 @@ class UserService(
     }
 
     fun deleteDeck(userId: String, deckId: String, requestId: String) {
-        val deck = deckRepository.findById(deckId).orElseThrow { NotFoundException("Deck not found") }
-        if (deck.userId != userId) throw NotFoundException("Deck not found")
+        val decks = deckRepository.findByUserId(userId)
+        val deck = decks.firstOrNull { it.id == deckId } ?: throw NotFoundException("Deck not found")
+
+        if (decks.size == 1) {
+            throw ValidationException("Cannot delete the last deck. User must have at least one active deck")
+        }
+
+        val remaining = decks.filter { it.id != deckId }
         deckRepository.delete(deck)
+        if (deck.isActive) {
+            val newActive = remaining.first()
+            newActive.isActive = true
+            deckRepository.save(newActive)
+        }
         auditService.write(userId, requestId, "DECK_DELETED", mapOf("deckId" to deckId))
     }
 
@@ -346,7 +505,7 @@ class UserService(
         return links.mapNotNull { link ->
             val friend = friendsById[link.friendId] ?: return@mapNotNull null
             FriendResponse(
-                id = stableNumericId(friend.id),
+                userId = friend.id,
                 username = friend.displayName,
                 avatarUrl = friend.avatarUrl,
                 status = resolveFriendStatus(friend.id, friend.lastLoginAt)
@@ -354,32 +513,136 @@ class UserService(
         }
     }
 
-    fun addFriend(playerId: String, username: String): FriendResponse {
+    fun addFriend(playerId: String, username: String): FriendRequestResponse {
         val user = userRepository.findById(playerId).orElseThrow { NotFoundException("User not found") }
-        val target = userRepository.findFirstByDisplayNameIgnoreCase(username)
+        val normalizedUsername = username.trim()
+        val target = userRepository.findFirstByDisplayNameIgnoreCase(normalizedUsername)
             .orElseThrow { NotFoundException("Friend not found") }
 
         if (target.id == user.id) {
             throw ValidationException("Cannot add yourself as friend")
         }
-        if (!friendRepository.existsByPlayerIdAndFriendId(playerId, target.id)) {
-            friendRepository.save(PlayerFriendEntity(playerId = playerId, friendId = target.id))
+        if (friendRepository.existsByPlayerIdAndFriendId(playerId, target.id)) {
+            throw ValidationException("Target player is already in your friends list")
+        }
+        if (friendRequestRepository.existsByRequesterIdAndRecipientId(target.id, playerId)) {
+            throw ValidationException("Incoming friend request already exists. Accept it from requests list")
+        }
+        if (friendRequestRepository.existsByRequesterIdAndRecipientId(playerId, target.id)) {
+            throw ValidationException("Friend request already sent")
         }
 
-        return FriendResponse(
-            id = stableNumericId(target.id),
-            username = target.displayName,
-            avatarUrl = target.avatarUrl,
-            status = resolveFriendStatus(target.id, target.lastLoginAt)
+        val request = friendRequestRepository.save(
+            FriendRequestEntity(
+                requesterId = playerId,
+                recipientId = target.id
+            )
+        )
+
+        return FriendRequestResponse(
+            requesterId = user.id,
+            requesterUsername = user.displayName,
+            requesterAvatarUrl = user.avatarUrl,
+            requestedAt = request.createdAt
         )
     }
 
-    fun removeFriend(playerId: String, friendNumericId: Long) {
-        val friendId = friendRepository.findByPlayerId(playerId)
-            .firstOrNull { stableNumericId(it.friendId) == friendNumericId }
-            ?.friendId
-            ?: throw NotFoundException("Friend not found")
+    fun getIncomingFriendRequests(playerId: String): List<FriendRequestResponse> {
+        userRepository.findById(playerId).orElseThrow { NotFoundException("User not found") }
+
+        val requests = friendRequestRepository.findByRecipientId(playerId)
+            .sortedByDescending { it.createdAt }
+        if (requests.isEmpty()) {
+            return emptyList()
+        }
+
+        val requestersById = userRepository.findByIdIn(requests.map { it.requesterId }).associateBy { it.id }
+        return requests.mapNotNull { request ->
+            val requester = requestersById[request.requesterId] ?: return@mapNotNull null
+            FriendRequestResponse(
+                requesterId = requester.id,
+                requesterUsername = requester.displayName,
+                requesterAvatarUrl = requester.avatarUrl,
+                requestedAt = request.createdAt
+            )
+        }
+    }
+
+    fun acceptFriendRequest(playerId: String, requesterId: String): FriendResponse {
+        userRepository.findById(playerId).orElseThrow { NotFoundException("User not found") }
+        val requester = userRepository.findById(requesterId).orElseThrow { NotFoundException("Friend not found") }
+
+        if (playerId == requesterId) {
+            throw ValidationException("Cannot accept your own friend request")
+        }
+        if (!friendRequestRepository.existsByRequesterIdAndRecipientId(requesterId, playerId)) {
+            throw NotFoundException("Friend request not found")
+        }
+
+        if (!friendRepository.existsByPlayerIdAndFriendId(playerId, requesterId)) {
+            friendRepository.save(PlayerFriendEntity(playerId = playerId, friendId = requesterId))
+        }
+        if (!friendRepository.existsByPlayerIdAndFriendId(requesterId, playerId)) {
+            friendRepository.save(PlayerFriendEntity(playerId = requesterId, friendId = playerId))
+        }
+
+        friendRequestRepository.deleteByRequesterIdAndRecipientId(requesterId, playerId)
+        friendRequestRepository.deleteByRequesterIdAndRecipientId(playerId, requesterId)
+
+        return FriendResponse(
+            userId = requester.id,
+            username = requester.displayName,
+            avatarUrl = requester.avatarUrl,
+            status = resolveFriendStatus(requester.id, requester.lastLoginAt)
+        )
+    }
+
+    fun getFriendProfile(playerId: String, friendId: String): FriendProfileResponse {
+        ensureFriends(playerId, friendId)
+        val profile = getPlayerProfile(friendId)
+        return FriendProfileResponse(
+            id = profile.id,
+            userId = friendId,
+            username = profile.username,
+            avatarUrl = profile.avatarUrl,
+            rankTitle = profile.rankTitle,
+            rating = profile.rating,
+            wins = profile.wins,
+            losses = profile.losses,
+            winRate = profile.winRate,
+            matchesPlayed = profile.matchesPlayed
+        )
+    }
+
+    fun buildInternalFriendMatchContext(challengerId: String, friendId: String): InternalFriendMatchContextResponse {
+        ensureFriends(challengerId, friendId)
+
+        val challengerDeck = requireActiveBattleDeck(challengerId)
+        val friendDeck = requireActiveBattleDeck(friendId)
+
+        val challengerMmr = progressRepository.findById(challengerId)
+            .orElseThrow { NotFoundException("Progress not found") }
+            .rating
+        val friendMmr = progressRepository.findById(friendId)
+            .orElseThrow { NotFoundException("Progress not found") }
+            .rating
+
+        return InternalFriendMatchContextResponse(
+            challengerDeckId = challengerDeck.id,
+            challengerDeckCards = deckCardIds(challengerDeck),
+            challengerMmr = challengerMmr,
+            friendDeckId = friendDeck.id,
+            friendDeckCards = deckCardIds(friendDeck),
+            friendMmr = friendMmr
+        )
+    }
+
+    fun removeFriend(playerId: String, friendId: String) {
+        if (!friendRepository.existsByPlayerIdAndFriendId(playerId, friendId)) {
+            throw NotFoundException("Friend not found")
+        }
         friendRepository.deleteByPlayerIdAndFriendId(playerId, friendId)
+        friendRepository.deleteByPlayerIdAndFriendId(friendId, playerId)
     }
 
     fun deleteCurrentUser(userId: String, requestId: String) {
@@ -388,6 +651,7 @@ class UserService(
         auditService.write(userId, requestId, "ACCOUNT_DELETED", mapOf("userId" to userId))
 
         friendRepository.deleteByPlayerIdOrFriendId(userId, userId)
+        friendRequestRepository.deleteByRequesterIdOrRecipientId(userId, userId)
         deckRepository.deleteByUserId(userId)
         cardsRepository.deleteByUserId(userId)
         refreshTokenRepository.deleteByUserId(userId)
@@ -405,6 +669,71 @@ class UserService(
         if (missing.isNotEmpty()) {
             throw ValidationException("Cards not in your collection: $missing")
         }
+    }
+
+    private fun validateDeckCardsForUser(userId: String, cardIds: List<String>) {
+        validateCardsExistInCatalog(cardIds)
+        validateCardOwnership(userId, cardIds)
+    }
+
+    private fun validateCardsExistInCatalog(cardIds: List<String>) {
+        if (cardIds.isEmpty()) return
+        val requested = cardIds.toSet()
+        val existing = catalogClient.fetchCardsByIds(requested.toList()).map { it.id }.toSet()
+        val missing = requested.filter { it !in existing }
+        if (missing.isNotEmpty()) {
+            throw ValidationException("Cards not found in catalog: $missing")
+        }
+    }
+
+    private fun ensureAtLeastOneActiveDeck(userId: String): List<DeckEntity> {
+        val decks = deckRepository.findByUserId(userId)
+        if (decks.isEmpty()) return decks
+
+        if (decks.none { it.isActive }) {
+            val firstDeck = decks.first()
+            firstDeck.isActive = true
+            deckRepository.save(firstDeck)
+            return decks.map { if (it.id == firstDeck.id) firstDeck else it }
+        }
+
+        return decks
+    }
+
+    private fun ensureFriends(playerId: String, friendId: String) {
+        userRepository.findById(playerId).orElseThrow { NotFoundException("User not found") }
+        userRepository.findById(friendId).orElseThrow { NotFoundException("Friend not found") }
+        if (!friendRepository.existsByPlayerIdAndFriendId(playerId, friendId)) {
+            throw ValidationException("Target player is not in your friends list")
+        }
+    }
+
+    private fun requireActiveBattleDeck(userId: String): DeckEntity {
+        val deck = ensureAtLeastOneActiveDeck(userId).firstOrNull { it.isActive }
+            ?: throw ValidationException("Active deck not found")
+        val cardIds = deckCardIds(deck)
+        if (cardIds.size != 5) {
+            throw ValidationException("Active deck must contain exactly 5 cards")
+        }
+        if (cardIds.distinct().size != cardIds.size) {
+            throw ValidationException("Active deck must contain unique cards")
+        }
+
+        val ownedIds = cardsRepository.findByUserId(userId)
+            .filter { it.quantity > 0 }
+            .map { it.cardId }
+            .toSet()
+        val locked = cardIds.filter { it !in ownedIds }
+        if (locked.isNotEmpty()) {
+            throw ValidationException("Active deck contains locked cards: $locked")
+        }
+
+        validateCardsExistInCatalog(cardIds)
+        return deck
+    }
+
+    private fun deckCardIds(deck: DeckEntity): List<String> {
+        return deck.cardIds.split(",").filter { it.isNotBlank() }
     }
 
     private fun DeckEntity.toResponse(): DeckResponse {
@@ -455,6 +784,63 @@ class UserService(
             rating >= 1300 -> "Gold"
             rating >= 1100 -> "Silver"
             else -> "Bronze"
+        }
+    }
+
+    private fun parseSortBy(sortByRaw: String): LeaderboardSortBy {
+        val normalized = sortByRaw.trim().uppercase()
+        return try {
+            LeaderboardSortBy.valueOf(normalized)
+        } catch (_: IllegalArgumentException) {
+            throw ValidationException(
+                "Unsupported sortBy '$sortByRaw'. Allowed: ${LeaderboardSortBy.entries.joinToString(", ")}" 
+            )
+        }
+    }
+
+    private fun parseSortDir(sortDirRaw: String): SortDirection {
+        val normalized = sortDirRaw.trim().uppercase()
+        return try {
+            SortDirection.valueOf(normalized)
+        } catch (_: IllegalArgumentException) {
+            throw ValidationException("Unsupported sortDir '$sortDirRaw'. Allowed: ASC, DESC")
+        }
+    }
+
+    private fun sortLeaderboard(
+        candidates: MutableList<LeaderboardCandidate>,
+        sortBy: LeaderboardSortBy,
+        sortDir: SortDirection
+    ) {
+        val comparator = when (sortBy) {
+            LeaderboardSortBy.RATING -> compareBy<LeaderboardCandidate> { it.rating }
+            LeaderboardSortBy.WINS -> compareBy<LeaderboardCandidate> { it.wins }
+            LeaderboardSortBy.LOSSES -> compareBy<LeaderboardCandidate> { it.losses }
+            LeaderboardSortBy.WIN_RATE -> compareBy<LeaderboardCandidate> { it.winRate }
+            LeaderboardSortBy.MATCHES_PLAYED -> compareBy<LeaderboardCandidate> { it.matchesPlayed }
+            LeaderboardSortBy.LEVEL -> compareBy<LeaderboardCandidate> { it.level }
+            LeaderboardSortBy.COINS -> compareBy<LeaderboardCandidate> { it.coins }
+            LeaderboardSortBy.UPDATED_AT -> compareBy<LeaderboardCandidate> { it.updatedAt }
+        }
+            .thenBy { it.username.lowercase() }
+            .thenBy { it.userId }
+
+        if (sortDir == SortDirection.DESC) {
+            candidates.sortWith(comparator.reversed())
+        } else {
+            candidates.sortWith(comparator)
+        }
+    }
+
+    private fun validateNonNegativeRange(name: String, min: Int?, max: Int?) {
+        if (min != null && min < 0) {
+            throw ValidationException("min${name.replaceFirstChar { it.uppercase() }} must be >= 0")
+        }
+        if (max != null && max < 0) {
+            throw ValidationException("max${name.replaceFirstChar { it.uppercase() }} must be >= 0")
+        }
+        if (min != null && max != null && min > max) {
+            throw ValidationException("min${name.replaceFirstChar { it.uppercase() }} must be <= max${name.replaceFirstChar { it.uppercase() }}")
         }
     }
 

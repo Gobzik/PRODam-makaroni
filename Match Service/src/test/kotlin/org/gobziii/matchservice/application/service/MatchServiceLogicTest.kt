@@ -5,6 +5,7 @@ import org.gobziii.matchservice.application.port.output.MatchmakingQueue
 import org.gobziii.matchservice.application.port.output.MessagePublisher
 import org.gobziii.matchservice.domain.exception.InvalidMoveException
 import org.gobziii.matchservice.domain.exception.MatchmakingException
+import org.gobziii.matchservice.domain.model.BotDifficulty
 import org.gobziii.matchservice.domain.model.Match
 import org.gobziii.matchservice.domain.model.MatchResult
 import org.gobziii.matchservice.domain.model.MatchStatus
@@ -156,7 +157,7 @@ class MatchServiceLogicTest {
     }
 
     @Test
-    fun `expired turn deadline finishes match by technical defeat`() {
+    fun `expired turn deadline applies random auto move for current player`() {
         val repo = FakeMatchRepository()
         val service = MatchService(repo, FakeMatchmakingQueue(), NoopPublisher(), FakeBotMatchService(), cardStatsProvider)
 
@@ -176,10 +177,13 @@ class MatchServiceLogicTest {
 
         service.processExpiredTurns()
 
-        val finished = repo.findById("m4")!!
-        assertEquals(MatchStatus.FINISHED, finished.status)
-        assertEquals(MatchResult.PLAYER2_WIN, finished.result)
-        assertEquals(null, finished.turnDeadlineAt)
+        val updated = repo.findById("m4")!!
+        assertEquals(MatchStatus.IN_PROGRESS, updated.status)
+        assertEquals(1, updated.moves.size)
+        assertEquals("p1", updated.moves.single().playerId)
+        assertEquals("p2", updated.currentTurn)
+        val nextDeadline = updated.turnDeadlineAt
+        assertTrue(nextDeadline != null && nextDeadline.isAfter(Instant.now().minusSeconds(1)))
     }
 
     @Test
@@ -306,6 +310,274 @@ class MatchServiceLogicTest {
         assertEquals(1, createdMatch.moves.size)
         assertEquals(BotMatchService.BOT_PLAYER_ID, createdMatch.moves.single().playerId)
         assertEquals("p1", createdMatch.currentTurn)
+    }
+
+    @Test
+    fun `findMatch starts bot game immediately when startWithBot is enabled`() {
+        val repo = FakeMatchRepository()
+        val queue = FakeMatchmakingQueue()
+        val botMatchService = FakeBotMatchService(repo)
+        val service = MatchService(repo, queue, NoopPublisher(), botMatchService, cardStatsProvider)
+
+        val matchId = service.findMatch(
+            MatchmakingRequest(
+                playerId = "p1",
+                deckId = "d1",
+                deckCards = listOf("a", "b", "c", "d", "e"),
+                mmr = 1000,
+                gameMode = org.gobziii.matchservice.domain.model.MatchGameMode.MATCHMAKING,
+                startWithBot = true
+            )
+        )
+
+        assertEquals("bot-p1", matchId)
+        assertEquals(listOf("p1"), botMatchService.createdForPlayers)
+        assertTrue(queue.removedPlayers.isEmpty())
+    }
+
+    @Test
+    fun `findMatch triggers bot opening move when immediate bot match starts with BOT_AI turn`() {
+        val repo = FakeMatchRepository()
+        val botMatchService = FakeBotMatchService(repo, firstTurnPlayerId = BotMatchService.BOT_PLAYER_ID)
+        val service = MatchService(repo, FakeMatchmakingQueue(), NoopPublisher(), botMatchService, cardStatsProvider)
+
+        val matchId = service.findMatch(
+            MatchmakingRequest(
+                playerId = "p1",
+                deckId = "d1",
+                deckCards = listOf("a", "b", "c", "d", "e"),
+                mmr = 1000,
+                gameMode = org.gobziii.matchservice.domain.model.MatchGameMode.BOT
+            )
+        )
+
+        val createdMatch = repo.findById(matchId)!!
+        assertEquals(1, createdMatch.moves.size)
+        assertEquals(BotMatchService.BOT_PLAYER_ID, createdMatch.moves.single().playerId)
+        assertEquals("p1", createdMatch.currentTurn)
+    }
+
+    @Test
+    fun `findMatch normalizes requested modifiers for bot match`() {
+        val repo = FakeMatchRepository()
+        val botMatchService = FakeBotMatchService(repo)
+        val service = MatchService(repo, FakeMatchmakingQueue(), NoopPublisher(), botMatchService, cardStatsProvider)
+
+        val matchId = service.findMatch(
+            MatchmakingRequest(
+                playerId = "p1",
+                deckId = "d1",
+                deckCards = listOf("a", "b", "c", "d", "e"),
+                mmr = 1000,
+                gameMode = org.gobziii.matchservice.domain.model.MatchGameMode.BOT,
+                requestedModifiers = listOf("combo", " plus ")
+            )
+        )
+
+        val createdMatch = repo.findById(matchId)!!
+        assertEquals(listOf("COMBO", "PLUS"), createdMatch.modifiers)
+    }
+
+    @Test
+    fun `findMatch starts bot game without modifiers when they are not provided`() {
+        val repo = FakeMatchRepository()
+        val botMatchService = FakeBotMatchService(repo)
+        val service = MatchService(repo, FakeMatchmakingQueue(), NoopPublisher(), botMatchService, cardStatsProvider)
+
+        val matchId = service.findMatch(
+            MatchmakingRequest(
+                playerId = "p1",
+                deckId = "d1",
+                deckCards = listOf("a", "b", "c", "d", "e"),
+                mmr = 1000,
+                gameMode = org.gobziii.matchservice.domain.model.MatchGameMode.BOT
+            )
+        )
+
+        val createdMatch = repo.findById(matchId)!!
+        assertEquals(emptyList<String>(), createdMatch.modifiers)
+    }
+
+    @Test
+    fun `bot difficulty is selected from mmr thresholds`() {
+        assertEquals(BotDifficulty.EASY, BotMatchService.resolveDifficultyForMmr(850))
+        assertEquals(BotDifficulty.MEDIUM, BotMatchService.resolveDifficultyForMmr(1000))
+        assertEquals(BotDifficulty.HARD, BotMatchService.resolveDifficultyForMmr(1500))
+    }
+
+    @Test
+    fun `findMatch stores selected bot difficulty in created bot match`() {
+        val repo = FakeMatchRepository()
+        val botMatchService = FakeBotMatchService(repo)
+        val service = MatchService(repo, FakeMatchmakingQueue(), NoopPublisher(), botMatchService, cardStatsProvider)
+
+        val matchId = service.findMatch(
+            MatchmakingRequest(
+                playerId = "p1",
+                deckId = "d1",
+                deckCards = listOf("a", "b", "c", "d", "e"),
+                mmr = 1600,
+                gameMode = org.gobziii.matchservice.domain.model.MatchGameMode.BOT
+            )
+        )
+
+        assertEquals(BotDifficulty.HARD, repo.findById(matchId)!!.botDifficulty)
+    }
+
+    @Test
+    fun `findMatch uses requested bot difficulty in BOT mode`() {
+        val repo = FakeMatchRepository()
+        val botMatchService = FakeBotMatchService(repo)
+        val service = MatchService(repo, FakeMatchmakingQueue(), NoopPublisher(), botMatchService, cardStatsProvider)
+
+        val matchId = service.findMatch(
+            MatchmakingRequest(
+                playerId = "p1",
+                deckId = "d1",
+                deckCards = listOf("a", "b", "c", "d", "e"),
+                mmr = 1600,
+                gameMode = org.gobziii.matchservice.domain.model.MatchGameMode.BOT,
+                requestedBotDifficulty = BotDifficulty.EASY
+            )
+        )
+
+        assertEquals(BotDifficulty.EASY, repo.findById(matchId)!!.botDifficulty)
+    }
+
+    @Test
+    fun `queued player fallback to bot uses mmr difficulty even if request has explicit bot difficulty`() {
+        val repo = FakeMatchRepository()
+        val queue = FakeMatchmakingQueue()
+        val botMatchService = FakeBotMatchService(repo)
+        val service = MatchService(repo, queue, NoopPublisher(), botMatchService, cardStatsProvider)
+
+        queue.queuedBefore = listOf(
+            MatchmakingRequest(
+                playerId = "p1",
+                deckId = "d1",
+                deckCards = listOf("a", "b", "c", "d", "e"),
+                mmr = 850,
+                requestedBotDifficulty = BotDifficulty.HARD,
+                timestamp = Instant.now().minusSeconds(31)
+            )
+        )
+
+        service.processLongWaitingPlayersForBot()
+
+        assertEquals(BotDifficulty.EASY, repo.findById("bot-p1")!!.botDifficulty)
+    }
+
+    @Test
+    fun `findMatch rejects unknown requested modifiers`() {
+        val service = MatchService(
+            FakeMatchRepository(),
+            FakeMatchmakingQueue(),
+            NoopPublisher(),
+            FakeBotMatchService(),
+            cardStatsProvider
+        )
+
+        assertThrows(MatchmakingException::class.java) {
+            service.findMatch(
+                MatchmakingRequest(
+                    playerId = "p1",
+                    deckId = "d1",
+                    deckCards = listOf("a", "b", "c", "d", "e"),
+                    mmr = 1000,
+                    gameMode = org.gobziii.matchservice.domain.model.MatchGameMode.BOT,
+                    requestedModifiers = listOf("not-a-modifier")
+                )
+            )
+        }
+    }
+
+    @Test
+    fun `friend invite creates match only after accept`() {
+        val repo = FakeMatchRepository()
+        val service = MatchService(repo, FakeMatchmakingQueue(), NoopPublisher(), FakeBotMatchService(repo), cardStatsProvider)
+
+        val inviteId = service.createFriendInvite(
+            MatchmakingRequest(
+                playerId = "p1",
+                deckId = "d1",
+                deckCards = listOf("a", "b", "c", "d", "e"),
+                mmr = 1200,
+                gameMode = org.gobziii.matchservice.domain.model.MatchGameMode.FRIEND,
+                targetPlayerId = "p2",
+                targetDeckId = "d2",
+                targetDeckCards = listOf("f", "g", "h", "i", "j"),
+                targetMmr = 1100
+            )
+        )
+
+        assertTrue(inviteId.isNotBlank())
+        assertTrue(service.getIncomingFriendInvites("p2").any { it.id == inviteId })
+
+        val matchId = service.acceptFriendInvite(inviteId, "p2")
+        val created = repo.findById(matchId)!!
+
+        assertEquals(org.gobziii.matchservice.domain.model.MatchGameMode.FRIEND, created.gameMode)
+        assertEquals("p1", created.player1Id)
+        assertEquals("p2", created.player2Id)
+    }
+
+    @Test
+    fun `friend invite cannot be accepted by non-invited player`() {
+        val service = MatchService(
+            FakeMatchRepository(),
+            FakeMatchmakingQueue(),
+            NoopPublisher(),
+            FakeBotMatchService(),
+            cardStatsProvider
+        )
+
+        val inviteId = service.createFriendInvite(
+            MatchmakingRequest(
+                playerId = "p1",
+                deckId = "d1",
+                deckCards = listOf("a", "b", "c", "d", "e"),
+                mmr = 1200,
+                gameMode = org.gobziii.matchservice.domain.model.MatchGameMode.FRIEND,
+                targetPlayerId = "p2",
+                targetDeckId = "d2",
+                targetDeckCards = listOf("f", "g", "h", "i", "j"),
+                targetMmr = 1100
+            )
+        )
+
+        assertThrows(MatchmakingException::class.java) {
+            service.acceptFriendInvite(inviteId, "p3")
+        }
+    }
+
+    @Test
+    fun `friend invite reject prevents further accept`() {
+        val service = MatchService(
+            FakeMatchRepository(),
+            FakeMatchmakingQueue(),
+            NoopPublisher(),
+            FakeBotMatchService(),
+            cardStatsProvider
+        )
+
+        val inviteId = service.createFriendInvite(
+            MatchmakingRequest(
+                playerId = "p1",
+                deckId = "d1",
+                deckCards = listOf("a", "b", "c", "d", "e"),
+                mmr = 1200,
+                gameMode = org.gobziii.matchservice.domain.model.MatchGameMode.FRIEND,
+                targetPlayerId = "p2",
+                targetDeckId = "d2",
+                targetDeckCards = listOf("f", "g", "h", "i", "j"),
+                targetMmr = 1100
+            )
+        )
+
+        assertTrue(service.rejectFriendInvite(inviteId, "p2"))
+        assertThrows(MatchmakingException::class.java) {
+            service.acceptFriendInvite(inviteId, "p2")
+        }
     }
 
     // ─── Capture direction tests ──────────────────────────────────────────────
@@ -519,6 +791,60 @@ class MatchServiceLogicTest {
         assertEquals("p1", result.moves.first { it.position == 1 }.playerId,
             "Карта p2 сверху (pos 1) должна быть захвачена")
     }
+
+    @Test
+    fun `makeMove rejects blank moveId`() {
+        val repo = FakeMatchRepository()
+        val service = MatchService(repo, FakeMatchmakingQueue(), NoopPublisher(), FakeBotMatchService(), cardStatsProvider)
+
+        repo.save(match(id = "m-blank-id", currentTurn = "p1"))
+
+        val ex = assertThrows(InvalidMoveException::class.java) {
+            service.makeMove("m-blank-id", Move(moveId = "   ", playerId = "p1", cardId = "a", position = 0))
+        }
+
+        assertTrue(ex.message!!.contains("moveId must not be blank"))
+    }
+
+    @Test
+    fun `makeMove rejects occupied position`() {
+        val repo = FakeMatchRepository()
+        val service = MatchService(repo, FakeMatchmakingQueue(), NoopPublisher(), FakeBotMatchService(), cardStatsProvider)
+
+        repo.save(
+            match(
+                id = "m-pos-taken",
+                moves = mutableListOf(Move(playerId = "p2", cardId = "f", position = 0)),
+                currentTurn = "p1"
+            )
+        )
+
+        val ex = assertThrows(InvalidMoveException::class.java) {
+            service.makeMove("m-pos-taken", Move(playerId = "p1", cardId = "a", position = 0))
+        }
+
+        assertTrue(ex.message!!.contains("already taken"))
+    }
+
+    @Test
+    fun `makeMove rejects card that was already played by same player`() {
+        val repo = FakeMatchRepository()
+        val service = MatchService(repo, FakeMatchmakingQueue(), NoopPublisher(), FakeBotMatchService(), cardStatsProvider)
+
+        repo.save(
+            match(
+                id = "m-card-reuse",
+                moves = mutableListOf(Move(playerId = "p1", cardId = "a", position = 0)),
+                currentTurn = "p1"
+            )
+        )
+
+        val ex = assertThrows(InvalidMoveException::class.java) {
+            service.makeMove("m-card-reuse", Move(playerId = "p1", cardId = "a", position = 1))
+        }
+
+        assertTrue(ex.message!!.contains("already been played"))
+    }
 }
 
 private fun match(
@@ -628,9 +954,14 @@ private class FakeBotMatchService(
 ) : BotMatchService(FakeMatchRepository(), NoopPublisher(), TripleTriadBotClient("http://localhost:65535")) {
     val createdForPlayers = mutableListOf<String>()
 
-    override fun createBotMatch(request: MatchmakingRequest): String {
+    override fun createBotMatch(
+        request: MatchmakingRequest,
+        modifiers: List<String>,
+        boardElements: Map<Int, String>
+    ): String {
         createdForPlayers.add(request.playerId)
         val matchId = "bot-${request.playerId}"
+        val difficulty = request.requestedBotDifficulty ?: resolveDifficultyForMmr(request.mmr)
         repository?.save(
             Match(
                 id = matchId,
@@ -638,6 +969,9 @@ private class FakeBotMatchService(
                 player2Id = BOT_PLAYER_ID,
                 player1Deck = request.deckCards,
                 player2Deck = listOf("f", "g", "h", "i", "j"),
+                botDifficulty = difficulty,
+                modifiers = modifiers,
+                boardElements = boardElements,
                 status = MatchStatus.STARTED,
                 currentTurn = firstTurnPlayerId,
                 startedAt = Instant.now(),

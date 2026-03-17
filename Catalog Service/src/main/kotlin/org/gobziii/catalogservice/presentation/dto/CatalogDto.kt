@@ -25,7 +25,9 @@ data class CardResponse(
     @field:Schema(description = "Сила левой стороны (1–10)", example = "4")
     val leftPower: Int,
     @field:Schema(description = "URL изображения карты (может быть null)", nullable = true, example = "https://cdn.example.com/cards/city_sprinter.png")
-    val artworkUrl: String?
+    val artworkUrl: String?,
+    @field:Schema(description = "Стихия карты: FIRE, ICE, WIND, EARTH, THUNDER, WATER, HOLY, POISON или null", nullable = true, example = "ICE")
+    val element: String? = null
 )
 
 @Schema(description = "Запрос на создание новой карты (только для admins)")
@@ -54,7 +56,10 @@ data class CreateCardRequest(
     val leftPower: Int,
     @field:Size(max = 512)
     @field:Schema(description = "URL изображения карты (опционально)", nullable = true, example = "https://cdn.example.com/cards/arena_tactician.png")
-    val artworkUrl: String? = null
+    val artworkUrl: String? = null,
+    @field:Size(max = 32)
+    @field:Schema(description = "Стихия карты (опционально): FIRE, ICE, WIND, EARTH, THUNDER, WATER, HOLY, POISON", nullable = true, example = "FIRE")
+    val element: String? = null
 )
 
 @Schema(description = "Запрос на балансный патч карты (только для admins). Передавайте только изменяемые поля.")
@@ -79,6 +84,9 @@ data class PatchCardRequest(
     @field:Size(max = 512)
     @field:Schema(description = "Новый URL изображения", nullable = true, example = "https://cdn.example.com/cards/new.png")
     val artworkUrl: String? = null,
+    @field:Size(max = 32)
+    @field:Schema(description = "Новая стихия карты (опционально, пустая строка — убрать стихию)", nullable = true, example = "FIRE")
+    val element: String? = null,
     @field:NotBlank @field:Size(max = 256)
     @field:Schema(description = "Причина патча — обязательна для аудита", example = "Снижаем rightPower: карта слишком доминировала в мете")
     val reason: String,

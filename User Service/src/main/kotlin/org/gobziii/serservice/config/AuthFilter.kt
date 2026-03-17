@@ -15,8 +15,10 @@ class AuthFilter(
 
     override fun shouldNotFilter(request: HttpServletRequest): Boolean {
         val path = request.requestURI
+        val isEconomyInternalEndpoint = path.startsWith("/api/v1/internal/economy")
         return path.startsWith("/api/v1/auth") ||
-            path.startsWith("/api/v1/internal") ||
+            (path.startsWith("/api/v1/internal") && !isEconomyInternalEndpoint) ||
+            path.startsWith("/api/v1/admin") ||
             path.startsWith("/api/v1/health") ||
             path.startsWith("/actuator") ||
             path.startsWith("/api-docs") ||

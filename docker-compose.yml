@@ -80,7 +80,14 @@ services:
       SPRING_DATASOURCE_PASSWORD: catalog_pass
       SPRING_DATA_REDIS_HOST: catalog-redis
       SPRING_DATA_REDIS_PORT: 6379
-      CATALOG_ADMIN_INTERNAL_TOKEN: catalog-internal-token
+      CATALOG_STORAGE_ENABLED: ${CATALOG_STORAGE_ENABLED:-false}
+      CATALOG_STORAGE_ENDPOINT: ${CATALOG_STORAGE_ENDPOINT:-https://storage.yandexcloud.net}
+      CATALOG_STORAGE_REGION: ${CATALOG_STORAGE_REGION:-ru-central1}
+      CATALOG_STORAGE_BUCKET: ${CATALOG_STORAGE_BUCKET:-}
+      CATALOG_STORAGE_ACCESS_KEY: ${CATALOG_STORAGE_ACCESS_KEY:-}
+      CATALOG_STORAGE_SECRET_KEY: ${CATALOG_STORAGE_SECRET_KEY:-}
+      CATALOG_STORAGE_PUBLIC_BASE_URL: ${CATALOG_STORAGE_PUBLIC_BASE_URL:-}
+      CATALOG_STORAGE_CARDS_PREFIX: ${CATALOG_STORAGE_CARDS_PREFIX:-cards}
       SPRING_FLYWAY_BASELINE_ON_MIGRATE: "true"
     depends_on:
       catalog-postgres:
@@ -96,8 +103,87 @@ services:
     networks:
       - match-network
 
+  shop-service:
+    build:
+      context: ./Shop Service
+      dockerfile: Dockerfile
+    image: shop-service:latest
+    restart: unless-stopped
+    ports:
+      - "${SHOP_SERVICE_PORT:-8084}:8084"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://shop-postgres:5432/shop_db
+      SPRING_DATASOURCE_USERNAME: shop_user
+      SPRING_DATASOURCE_PASSWORD: shop_pass
+      SHOP_CATALOG_BASE_URL: http://catalog-service:8083
+      SHOP_USER_BASE_URL: http://user-service:8082
+      SHOP_AUTH_JWT_SECRET: replace-this-with-at-least-32-characters-secret
+      SPRING_FLYWAY_BASELINE_ON_MIGRATE: "true"
+    depends_on:
+      shop-postgres:
+        condition: service_healthy
+      user-service:
+        condition: service_started
+      catalog-service:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8084/actuator/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      start_period: 120s
+      retries: 5
+    networks:
+      - match-network
+
+  events-service:
+    build:
+      context: ./Events Service
+      dockerfile: Dockerfile
+    image: events-service:latest
+    restart: unless-stopped
+    ports:
+      - "${EVENTS_SERVICE_PORT:-8085}:8085"
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      SPRING_DATASOURCE_URL: jdbc:postgresql://events-postgres:5432/events_db
+      SPRING_DATASOURCE_USERNAME: events_user
+      SPRING_DATASOURCE_PASSWORD: events_pass
+      EVENTS_AUTH_JWT_SECRET: ${EVENTS_AUTH_JWT_SECRET:-replace-this-with-at-least-32-characters-secret}
+      EVENTS_ADMIN_TOKEN: ${EVENTS_ADMIN_TOKEN:-local-admin-token}
+    depends_on:
+      events-postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8085/actuator/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      start_period: 120s
+      retries: 5
+    networks:
+      - match-network
+
+  events-postgres:
+    image: postgres:15
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: events_db
+      POSTGRES_USER: events_user
+      POSTGRES_PASSWORD: events_pass
+    ports:
+      - "${EVENTS_POSTGRES_PORT:-5437}:5432"
+    volumes:
+      - events_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U events_user -d events_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - match-network
+
   postgres:
     image: postgres:15
+    restart: unless-stopped
     environment:
       POSTGRES_DB: match_db
       POSTGRES_USER: match_user
@@ -116,6 +202,7 @@ services:
 
   redis:
     image: redis:7
+    restart: unless-stopped
     ports:
       - "${MATCH_REDIS_PORT:-6379}:6379"
     volumes:
@@ -125,6 +212,7 @@ services:
 
   users-postgres:
     image: postgres:15
+    restart: unless-stopped
     environment:
       POSTGRES_DB: users_db
       POSTGRES_USER: users_user
@@ -143,6 +231,7 @@ services:
 
   users-redis:
     image: redis:7
+    restart: unless-stopped
     ports:
       - "${USER_REDIS_PORT:-6381}:6379"
     volumes:
@@ -152,6 +241,7 @@ services:
 
   catalog-postgres:
     image: postgres:15
+    restart: unless-stopped
     environment:
       POSTGRES_DB: catalog_db
       POSTGRES_USER: catalog_user
@@ -170,6 +260,7 @@ services:
 
   catalog-redis:
     image: redis:7
+    restart: unless-stopped
     ports:
       - "${CATALOG_REDIS_PORT:-6382}:6379"
     volumes:
@@ -177,8 +268,28 @@ services:
     networks:
       - match-network
 
+  shop-postgres:
+    image: postgres:15
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: shop_db
+      POSTGRES_USER: shop_user
+      POSTGRES_PASSWORD: shop_pass
+    ports:
+      - "${SHOP_POSTGRES_PORT:-5436}:5432"
+    volumes:
+      - shop_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U shop_user -d shop_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - match-network
+
   zookeeper:
     image: confluentinc/cp-zookeeper:7.6.1
+    restart: unless-stopped
     environment:
       ZOOKEEPER_CLIENT_PORT: 2181
       ZOOKEEPER_TICK_TIME: 2000
@@ -189,6 +300,7 @@ services:
 
   kafka:
     image: confluentinc/cp-kafka:7.6.1
+    restart: unless-stopped
     depends_on:
       - zookeeper
     ports:
@@ -208,6 +320,8 @@ volumes:
   users_redis_data:
   catalog_postgres_data:
   catalog_redis_data:
+  shop_postgres_data:
+  events_postgres_data:
 
 networks:
   match-network:

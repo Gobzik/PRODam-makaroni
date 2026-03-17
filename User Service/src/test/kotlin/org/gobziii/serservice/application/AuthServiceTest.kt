@@ -15,6 +15,7 @@ import org.gobziii.serservice.infrastructure.persistence.repository.DeckJpaRepos
 import org.gobziii.serservice.infrastructure.persistence.repository.PlayerProgressJpaRepository
 import org.gobziii.serservice.infrastructure.persistence.repository.RefreshTokenJpaRepository
 import org.gobziii.serservice.infrastructure.persistence.repository.UserJpaRepository
+import org.gobziii.serservice.infrastructure.service.CatalogCardDto
 import org.gobziii.serservice.infrastructure.service.CatalogClient
 import org.gobziii.serservice.infrastructure.service.JwtService
 import org.gobziii.serservice.presentation.dto.LoginRequest
@@ -52,6 +53,7 @@ class AuthServiceTest {
         whenever(userRepository.existsByEmailIgnoreCase(any<String>())).thenAnswer {
             usersByEmail.containsKey((it.arguments[0] as String).lowercase())
         }
+        whenever(userRepository.existsByDisplayNameIgnoreCase(any<String>())).thenReturn(false)
         whenever(userRepository.save(any<UserEntity>())).thenAnswer {
             val entity = it.arguments[0] as UserEntity
             usersByEmail[entity.email.lowercase()] = entity
@@ -63,6 +65,20 @@ class AuthServiceTest {
         }
 
         whenever(cardsRepository.findByUserId(any<String>())).thenReturn(emptyList())
+        whenever(catalogClient.fetchCardsByIds(any<List<String>>())).thenAnswer {
+            (it.arguments[0] as List<String>).map { id ->
+                CatalogCardDto(
+                    id = id,
+                    name = id,
+                    rarity = "COMMON",
+                    topPower = 1,
+                    rightPower = 1,
+                    bottomPower = 1,
+                    leftPower = 1,
+                    artworkUrl = null
+                )
+            }
+        }
         whenever(cardsRepository.saveAll(any<List<CardOwnershipEntity>>())).thenAnswer {
             val list = it.arguments[0] as List<CardOwnershipEntity>
             savedOwnerships.addAll(list)
@@ -103,7 +119,10 @@ class AuthServiceTest {
         )
 
         assertTrue(savedDecks.any { it.name == "Колода 1" })
-        assertEquals(setOf("CARD_001", "CARD_002", "CARD_003", "CARD_004", "CARD_005"), savedOwnerships.map { it.cardId }.toSet())
+        assertEquals(
+            setOf("gosuslugi", "yandex", "2gis", "wildberries", "tbank"),
+            savedOwnerships.map { it.cardId }.toSet()
+        )
     }
 
     @Test
@@ -114,7 +133,23 @@ class AuthServiceTest {
         val deckRepository = mock<DeckJpaRepository>()
         val refreshRepository = mock<RefreshTokenJpaRepository>()
         val auditRepository = mock<AuditEventJpaRepository>()
-        val catalogClient = mock<CatalogClient>().also { whenever(it.fetchCards(any())).thenReturn(emptyList()) }
+        val catalogClient = mock<CatalogClient>().also {
+            whenever(it.fetchCards(any())).thenReturn(emptyList())
+            whenever(it.fetchCardsByIds(any<List<String>>())).thenAnswer { call ->
+                (call.arguments[0] as List<String>).map { id ->
+                    CatalogCardDto(
+                        id = id,
+                        name = id,
+                        rarity = "COMMON",
+                        topPower = 1,
+                        rightPower = 1,
+                        bottomPower = 1,
+                        leftPower = 1,
+                        artworkUrl = null
+                    )
+                }
+            }
+        }
         val passwordEncoder = BCryptPasswordEncoder()
 
         val usersByEmail = mutableMapOf<String, UserEntity>()
@@ -124,6 +159,7 @@ class AuthServiceTest {
         whenever(userRepository.existsByEmailIgnoreCase(any<String>())).thenAnswer {
             usersByEmail.containsKey((it.arguments[0] as String).lowercase())
         }
+        whenever(userRepository.existsByDisplayNameIgnoreCase(any<String>())).thenReturn(false)
         whenever(userRepository.findByEmailIgnoreCase(any<String>())).thenAnswer {
             Optional.ofNullable(usersByEmail[(it.arguments[0] as String).lowercase()])
         }
@@ -201,6 +237,7 @@ class AuthServiceTest {
         val passwordEncoder = BCryptPasswordEncoder()
 
         whenever(userRepository.existsByEmailIgnoreCase(any<String>())).thenReturn(false)
+        whenever(userRepository.existsByDisplayNameIgnoreCase(any<String>())).thenReturn(false)
 
         val props = AuthProperties(
             jwtSecret = "test-secret-key-at-least-32-characters-long",
@@ -231,6 +268,53 @@ class AuthServiceTest {
                 "req-1"
             )
         }
+    }
+
+    @Test
+    fun `register rejects duplicate display name`() {
+        val userRepository = mock<UserJpaRepository>()
+        val progressRepository = mock<PlayerProgressJpaRepository>()
+        val cardsRepository = mock<CardOwnershipJpaRepository>()
+        val deckRepository = mock<DeckJpaRepository>()
+        val refreshRepository = mock<RefreshTokenJpaRepository>()
+        val auditRepository = mock<AuditEventJpaRepository>()
+        val catalogClient = mock<CatalogClient>()
+        val passwordEncoder = BCryptPasswordEncoder()
+
+        whenever(userRepository.existsByEmailIgnoreCase(any<String>())).thenReturn(false)
+        whenever(userRepository.existsByDisplayNameIgnoreCase(any<String>())).thenReturn(true)
+
+        val props = AuthProperties(
+            jwtSecret = "test-secret-key-at-least-32-characters-long",
+            passwordMinLength = 8,
+            internalAuditToken = "test"
+        )
+
+        val service = AuthService(
+            userRepository = userRepository,
+            progressRepository = progressRepository,
+            cardOwnershipRepository = cardsRepository,
+            deckRepository = deckRepository,
+            refreshTokenRepository = refreshRepository,
+            jwtService = JwtService(props),
+            auditService = AuditService(auditRepository, ObjectMapper()),
+            authProperties = props,
+            passwordEncoder = passwordEncoder,
+            catalogClient = catalogClient
+        )
+
+        val ex = assertThrows<ValidationException> {
+            service.register(
+                RegisterRequest(
+                    email = "new@example.com",
+                    password = "StrongPass123",
+                    displayName = "Makar"
+                ),
+                "req-duplicate-display-name"
+            )
+        }
+
+        assertEquals("Display name is already taken", ex.message)
     }
 }
 

@@ -12,6 +12,16 @@ CREATE TABLE IF NOT EXISTS player_friends (
 CREATE INDEX IF NOT EXISTS idx_player_friends_player_id ON player_friends(player_id);
 CREATE INDEX IF NOT EXISTS idx_player_friends_friend_id ON player_friends(friend_id);
 
+CREATE TABLE IF NOT EXISTS friend_requests (
+    requester_id VARCHAR(64) NOT NULL,
+    recipient_id VARCHAR(64) NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (requester_id, recipient_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_friend_requests_recipient_id ON friend_requests(recipient_id);
+CREATE INDEX IF NOT EXISTS idx_friend_requests_requester_id ON friend_requests(requester_id);
+
 CREATE TABLE IF NOT EXISTS player_progress (
     user_id VARCHAR(64) PRIMARY KEY,
     rating INT NOT NULL DEFAULT 1000,
@@ -37,4 +47,6 @@ ALTER TABLE player_progress ALTER COLUMN losses SET NOT NULL;
 ALTER TABLE player_progress ALTER COLUMN matches_played SET NOT NULL;
 ALTER TABLE player_progress ALTER COLUMN current_streak SET NOT NULL;
 ALTER TABLE player_progress ALTER COLUMN coins SET NOT NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_users_display_name_ci ON users (LOWER(display_name));
 

@@ -1,12 +1,14 @@
 package org.gobziii.serservice.application
 
 import org.gobziii.serservice.application.service.AuditService
+import org.gobziii.serservice.application.service.SeasonService
 import org.gobziii.serservice.application.service.UserService
 import org.gobziii.serservice.domain.model.UserStatus
 import org.gobziii.serservice.infrastructure.persistence.entity.PlayerProgressEntity
 import org.gobziii.serservice.infrastructure.persistence.entity.UserEntity
 import org.gobziii.serservice.infrastructure.persistence.repository.CardOwnershipJpaRepository
 import org.gobziii.serservice.infrastructure.persistence.repository.DeckJpaRepository
+import org.gobziii.serservice.infrastructure.persistence.repository.FriendRequestJpaRepository
 import org.gobziii.serservice.infrastructure.persistence.repository.MatchProgressSyncJpaRepository
 import org.gobziii.serservice.infrastructure.persistence.repository.PlayerFriendJpaRepository
 import org.gobziii.serservice.infrastructure.persistence.repository.PlayerProgressJpaRepository
@@ -36,6 +38,7 @@ class UserServiceMatchProgressSyncTest {
         val progressRepository = mock<PlayerProgressJpaRepository>()
         val matchProgressSyncRepository = mock<MatchProgressSyncJpaRepository>()
         val friendRepository = mock<PlayerFriendJpaRepository>()
+        val friendRequestRepository = mock<FriendRequestJpaRepository>()
         val refreshTokenRepository = mock<RefreshTokenJpaRepository>()
         val catalogClient = mock<CatalogClient>()
         val matchClient = mock<MatchClient>()
@@ -67,10 +70,12 @@ class UserServiceMatchProgressSyncTest {
             progressRepository = progressRepository,
             matchProgressSyncRepository = matchProgressSyncRepository,
             friendRepository = friendRepository,
+            friendRequestRepository = friendRequestRepository,
             refreshTokenRepository = refreshTokenRepository,
             catalogClient = catalogClient,
             matchClient = matchClient,
-            auditService = auditService
+            auditService = auditService,
+            seasonService = mock<SeasonService>()
         )
 
         val request = InternalMatchProgressSyncRequest(

@@ -12,6 +12,8 @@ import org.gobziii.matchservice.application.service.MatchCatalogCardService
 import org.gobziii.matchservice.application.service.MatchDeckResolverService
 import org.gobziii.matchservice.application.service.MatchResultPersistenceService
 import org.gobziii.matchservice.application.port.input.MatchUseCase
+import org.gobziii.matchservice.domain.exception.MatchmakingException
+import org.gobziii.matchservice.domain.model.MatchGameMode
 import org.gobziii.matchservice.domain.model.MatchmakingRequest
 import org.gobziii.matchservice.domain.model.Move
 import org.gobziii.matchservice.presentation.dto.*
@@ -45,26 +47,76 @@ class MatchController(
     )
     fun findMatch(
         @Parameter(hidden = true) @RequestAttribute("userId") playerId: String,
-        @RequestHeader("Authorization") authorizationHeader: String
+        @RequestHeader("Authorization") authorizationHeader: String,
+        @RequestBody(required = false) request: MatchFindRequestDTO?
     ): ResponseEntity<MatchmakingResponseDTO> {
-        val resolvedContext = matchDeckResolverService.resolveMatchmakingContext(authorizationHeader)
+        val requestedGameMode = request?.gameMode ?: MatchGameMode.MATCHMAKING
+        val effectiveGameMode = if (requestedGameMode == MatchGameMode.MATCHMAKING && request?.startWithBot == true) {
+            MatchGameMode.BOT
+        } else {
+            requestedGameMode
+        }
 
-        val matchmakingRequest = MatchmakingRequest(
-            playerId = playerId,
-            deckId = resolvedContext.deckId,
-            deckCards = resolvedContext.deckCards,
-            mmr = resolvedContext.mmr,
-            timestamp = Instant.now()
-        )
+        val matchmakingRequest = when (effectiveGameMode) {
+            MatchGameMode.FRIEND -> {
+                val friendId = request?.friendId?.takeIf { it.isNotBlank() }
+                    ?: throw MatchmakingException("friendId is required for FRIEND mode")
+                val friendContext = matchDeckResolverService.resolveFriendMatchContext(playerId, friendId)
+                MatchmakingRequest(
+                    playerId = playerId,
+                    deckId = friendContext.challengerDeckId,
+                    deckCards = friendContext.challengerDeckCards,
+                    mmr = friendContext.challengerMmr,
+                    gameMode = MatchGameMode.FRIEND,
+                    targetPlayerId = friendId,
+                    targetDeckId = friendContext.friendDeckId,
+                    targetDeckCards = friendContext.friendDeckCards,
+                    targetMmr = friendContext.friendMmr,
+                    timestamp = Instant.now(),
+                    requestedModifiers = null,
+                    requestedBotDifficulty = null
+                )
+            }
+
+            MatchGameMode.BOT,
+            MatchGameMode.MATCHMAKING -> {
+                val resolvedContext = matchDeckResolverService.resolveMatchmakingContext(authorizationHeader)
+                MatchmakingRequest(
+                    playerId = playerId,
+                    deckId = resolvedContext.deckId,
+                    deckCards = resolvedContext.deckCards,
+                    mmr = resolvedContext.mmr,
+                    gameMode = effectiveGameMode,
+                    startWithBot = request?.startWithBot == true,
+                    timestamp = Instant.now(),
+                    requestedModifiers = null,
+                    requestedBotDifficulty = if (effectiveGameMode == MatchGameMode.BOT) request?.botDifficulty else null
+                )
+            }
+        }
 
         val result = matchUseCase.findMatch(matchmakingRequest)
+
+        if (result.startsWith("INVITE_SENT:")) {
+            val inviteId = result.removePrefix("INVITE_SENT:")
+            return ResponseEntity.ok(
+                MatchmakingResponseDTO(
+                    status = "INVITE_SENT",
+                    matchId = null,
+                    message = "Friend invite sent",
+                    inviteId = inviteId,
+                    gameMode = effectiveGameMode
+                )
+            )
+        }
 
         return if (result == "QUEUED") {
             ResponseEntity.ok(
                 MatchmakingResponseDTO(
                     status = "QUEUED",
                     matchId = null,
-                    message = "Added to matchmaking queue"
+                    message = "Added to matchmaking queue",
+                    gameMode = effectiveGameMode
                 )
             )
         } else {
@@ -72,10 +124,52 @@ class MatchController(
                 MatchmakingResponseDTO(
                     status = "MATCH_FOUND",
                     matchId = result,
-                    message = "Match found"
+                    message = "Match found",
+                    gameMode = effectiveGameMode
                 )
             )
         }
+    }
+
+    @GetMapping("/friend/invites/incoming")
+    @Operation(summary = "Входящие приглашения в дружеский матч")
+    fun getIncomingFriendInvites(
+        @Parameter(hidden = true) @RequestAttribute("userId") playerId: String
+    ): ResponseEntity<List<FriendInviteResponseDTO>> {
+        val invites = matchUseCase.getIncomingFriendInvites(playerId).map { it.toDto() }
+        return ResponseEntity.ok(invites)
+    }
+
+    @PostMapping("/friend/invites/{inviteId}/accept")
+    @Operation(summary = "Принять приглашение в дружеский матч")
+    fun acceptFriendInvite(
+        @PathVariable inviteId: String,
+        @Parameter(hidden = true) @RequestAttribute("userId") playerId: String
+    ): ResponseEntity<MatchmakingResponseDTO> {
+        val matchId = matchUseCase.acceptFriendInvite(inviteId, playerId)
+        return ResponseEntity.ok(
+            MatchmakingResponseDTO(
+                status = "MATCH_FOUND",
+                matchId = matchId,
+                message = "Friend match created",
+                gameMode = MatchGameMode.FRIEND
+            )
+        )
+    }
+
+    @PostMapping("/friend/invites/{inviteId}/reject")
+    @Operation(summary = "Отклонить приглашение в дружеский матч")
+    fun rejectFriendInvite(
+        @PathVariable inviteId: String,
+        @Parameter(hidden = true) @RequestAttribute("userId") playerId: String
+    ): ResponseEntity<CancelMatchmakingResponseDTO> {
+        val rejected = matchUseCase.rejectFriendInvite(inviteId, playerId)
+        return ResponseEntity.ok(
+            CancelMatchmakingResponseDTO(
+                status = if (rejected) "REJECTED" else "NOT_PENDING",
+                message = if (rejected) "Friend invite rejected" else "Invite already processed"
+            )
+        )
     }
 
     @DeleteMapping("/matchmaking")
@@ -154,6 +248,9 @@ class MatchController(
             id = match.id,
             player1Id = match.player1Id,
             player2Id = match.player2Id,
+            gameMode = match.gameMode,
+            modifiers = match.modifiers,
+            boardElements = match.boardElements,
             status = match.status,
             currentTurn = match.currentTurn,
             moves = match.moves.map { MoveDTO.fromDomain(it, cards[it.cardId]) },

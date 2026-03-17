@@ -2,6 +2,7 @@ package org.gobziii.matchservice.presentation.dto
 
 import com.fasterxml.jackson.annotation.JsonSubTypes
 import com.fasterxml.jackson.annotation.JsonTypeInfo
+import org.gobziii.matchservice.domain.model.MatchGameMode
 import org.gobziii.matchservice.domain.model.Match
 import org.gobziii.matchservice.domain.model.MatchStatus
 import org.gobziii.matchservice.domain.model.MatchResult
@@ -16,6 +17,9 @@ data class MatchResponseDTO(
     val id: String,
     val player1Id: String,
     val player2Id: String?,
+    val gameMode: MatchGameMode,
+    val modifiers: List<String>,
+    val boardElements: Map<Int, String>,
     val status: MatchStatus,
     val currentTurn: String?,
     val moves: List<MoveDTO>,
@@ -31,6 +35,9 @@ data class MatchResponseDTO(
                 id = match.id,
                 player1Id = match.player1Id,
                 player2Id = match.player2Id,
+                gameMode = match.gameMode,
+                modifiers = match.modifiers,
+                boardElements = match.boardElements,
                 status = match.status,
                 currentTurn = match.currentTurn,
                 moves = match.moves.map { MoveDTO.fromDomain(it) },
