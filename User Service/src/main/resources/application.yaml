@@ -63,3 +63,6 @@ users:
     refresh-ttl-seconds: 604800
     password-min-length: 8
     internal-audit-token: ${USERS_INTERNAL_TOKEN:local-internal-token}
+    admin-token: ${USERS_ADMIN_TOKEN:local-admin-token}
+  season:
+    leaderboard-top-size: 50

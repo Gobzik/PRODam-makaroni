@@ -370,6 +370,70 @@ data class InternalFriendMatchContextResponse(
     val friendMmr: Int
 )
 
+@Schema(description = "Запись игрока в сезонном лидерборде")
+data class SeasonLeaderboardEntry(
+    @field:Schema(description = "Позиция в таблице (1-based)", example = "1")
+    val position: Int,
+    @field:Schema(description = "ID пользователя", example = "7dc8f5da-0e4f-4c80-8773-53de4ad2f8d2")
+    val userId: String,
+    @field:Schema(description = "Имя игрока", example = "Makar")
+    val username: String,
+    @field:Schema(description = "URL аватара", nullable = true)
+    val avatarUrl: String?,
+    @field:Schema(description = "Название ранга", example = "Gold")
+    val rankTitle: String,
+    @field:Schema(description = "Рейтинг в сезоне", example = "1250")
+    val seasonRating: Int,
+    @field:Schema(description = "Победы в сезоне", example = "12")
+    val seasonWins: Int,
+    @field:Schema(description = "Поражения в сезоне", example = "4")
+    val seasonLosses: Int
+)
+
+@Schema(description = "Данные текущего сезона с таблицей лидеров")
+data class CurrentSeasonResponse(
+    @field:Schema(description = "ID сезона")
+    val seasonId: String,
+    @field:Schema(description = "Название сезона", example = "Сезон 1")
+    val name: String,
+    @field:Schema(description = "Дата начала сезона (UTC, ISO-8601)", example = "2026-03-01T00:00:00Z")
+    val startsAt: Instant,
+    @field:Schema(description = "Дата окончания сезона (UTC, ISO-8601)", example = "2026-03-31T23:59:59Z")
+    val endsAt: Instant,
+    @field:Schema(description = "Позиция текущего игрока в сезоне (null — ещё не играл)", nullable = true, example = "15")
+    val myPosition: Int?,
+    @field:Schema(description = "Рейтинг текущего игрока в сезоне (null — ещё не играл)", nullable = true, example = "1050")
+    val mySeasonRating: Int?,
+    @field:Schema(description = "Топ игроков сезона")
+    val topPlayers: List<SeasonLeaderboardEntry>
+)
+
+@Schema(description = "Запрос администратора на создание/обновление активного сезона")
+data class AdminUpsertSeasonRequest(
+    @field:NotBlank
+    @field:Size(max = 128)
+    @field:Schema(description = "Название сезона", example = "Сезон 2")
+    val name: String,
+    @field:Schema(description = "Дата начала сезона (UTC, ISO-8601)", example = "2026-04-01T00:00:00Z")
+    val startsAt: Instant,
+    @field:Schema(description = "Дата окончания сезона (UTC, ISO-8601)", example = "2026-04-30T23:59:59Z")
+    val endsAt: Instant
+)
+
+@Schema(description = "Ответ с данными сезона")
+data class AdminSeasonResponse(
+    @field:Schema(description = "ID сезона")
+    val seasonId: String,
+    @field:Schema(description = "Название сезона", example = "Сезон 2")
+    val name: String,
+    @field:Schema(description = "Дата начала (UTC, ISO-8601)", example = "2026-04-01T00:00:00Z")
+    val startsAt: Instant,
+    @field:Schema(description = "Дата окончания (UTC, ISO-8601)", example = "2026-04-30T23:59:59Z")
+    val endsAt: Instant,
+    @field:Schema(description = "Является ли сезон активным", example = "true")
+    val isActive: Boolean
+)
+
 @Schema(description = "Внутренний запрос на синхронизацию прогресса после матча")
 data class InternalMatchProgressSyncRequest(
     @field:NotBlank

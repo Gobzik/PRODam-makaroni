@@ -8,6 +8,7 @@ data class AuthProperties(
     val accessTtlSeconds: Long = 900,
     val refreshTtlSeconds: Long = 604800,
     val passwordMinLength: Int = 8,
-    val internalAuditToken: String = "local-internal-token"
+    val internalAuditToken: String = "local-internal-token",
+    val adminToken: String = "local-admin-token"
 )
 

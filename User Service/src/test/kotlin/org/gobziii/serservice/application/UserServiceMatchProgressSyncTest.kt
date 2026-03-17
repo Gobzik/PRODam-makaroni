@@ -1,6 +1,7 @@
 package org.gobziii.serservice.application
 
 import org.gobziii.serservice.application.service.AuditService
+import org.gobziii.serservice.application.service.SeasonService
 import org.gobziii.serservice.application.service.UserService
 import org.gobziii.serservice.domain.model.UserStatus
 import org.gobziii.serservice.infrastructure.persistence.entity.PlayerProgressEntity
@@ -73,7 +74,8 @@ class UserServiceMatchProgressSyncTest {
             refreshTokenRepository = refreshTokenRepository,
             catalogClient = catalogClient,
             matchClient = matchClient,
-            auditService = auditService
+            auditService = auditService,
+            seasonService = mock<SeasonService>()
         )
 
         val request = InternalMatchProgressSyncRequest(

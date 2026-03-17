@@ -9,9 +9,11 @@ import io.swagger.v3.oas.annotations.media.Schema
 import io.swagger.v3.oas.annotations.responses.ApiResponse
 import io.swagger.v3.oas.annotations.responses.ApiResponses
 import io.swagger.v3.oas.annotations.security.SecurityRequirement
+import org.gobziii.serservice.application.service.SeasonService
 import org.gobziii.serservice.application.service.UserService
 import org.gobziii.serservice.config.AuthProperties
 import org.gobziii.serservice.domain.exception.UnauthorizedException
+import org.gobziii.serservice.presentation.dto.CurrentSeasonResponse
 import org.gobziii.serservice.presentation.dto.UserCardCatalogResponse
 import org.gobziii.serservice.presentation.dto.AddUserCardRequest
 import org.gobziii.serservice.presentation.dto.AddUserCardResponse
@@ -36,6 +38,7 @@ import java.util.UUID
 @SecurityRequirement(name = "bearerAuth")
 class UserController(
     private val userService: UserService,
+    private val seasonService: SeasonService,
     private val authProperties: AuthProperties
 ) {
 
@@ -117,6 +120,27 @@ class UserController(
     )
     fun getProgress(@Parameter(hidden = true) @RequestAttribute("userId") userId: String): ResponseEntity<ProgressResponse> {
         return ResponseEntity.ok(userService.getProgress(userId))
+    }
+
+    @GetMapping("/season/current")
+    @Operation(
+        tags = ["Season"],
+        summary = "Текущий сезон и рейтинг",
+        description = "Возвращает данные активного сезона: дату окончания, позицию и рейтинг текущего игрока, топ-N игроков."
+    )
+    @ApiResponses(
+        value = [
+            ApiResponse(responseCode = "200", description = "Данные сезона получены", content = [Content(schema = Schema(implementation = CurrentSeasonResponse::class))]),
+            ApiResponse(responseCode = "401", description = "Проблема с access token", content = [Content(schema = Schema(implementation = ErrorResponse::class))]),
+            ApiResponse(responseCode = "404", description = "Активный сезон не найден", content = [Content(schema = Schema(implementation = ErrorResponse::class))])
+        ]
+    )
+    fun getCurrentSeason(
+        @Parameter(hidden = true) @RequestAttribute("userId") userId: String,
+        @Parameter(description = "Размер топ-листа (1..200)", example = "50")
+        @RequestParam(defaultValue = "50") topSize: Int
+    ): ResponseEntity<CurrentSeasonResponse> {
+        return ResponseEntity.ok(seasonService.getCurrentSeason(userId, topSize))
     }
 
     @GetMapping("/players/leaderboard")

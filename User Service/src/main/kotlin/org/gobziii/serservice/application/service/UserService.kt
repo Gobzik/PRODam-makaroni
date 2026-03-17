@@ -59,7 +59,8 @@ class UserService(
     private val refreshTokenRepository: RefreshTokenJpaRepository,
     private val catalogClient: CatalogClient,
     private val matchClient: MatchClient,
-    private val auditService: AuditService
+    private val auditService: AuditService,
+    private val seasonService: SeasonService? = null
 ) {
     private data class LeaderboardCandidate(
         val userId: String,
@@ -326,6 +327,12 @@ class UserService(
         }
 
         progressRepository.save(progress)
+        seasonService?.updatePlayerSeasonStats(
+            userId = request.playerId,
+            newRating = progress.rating,
+            winsDelta = winsDelta,
+            lossesDelta = lossesDelta
+        )
         matchProgressSyncRepository.save(
             MatchProgressSyncEntity(
                 id = syncId,

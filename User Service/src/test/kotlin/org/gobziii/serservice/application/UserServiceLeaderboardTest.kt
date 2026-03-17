@@ -1,6 +1,7 @@
 package org.gobziii.serservice.application
 
 import org.gobziii.serservice.application.service.AuditService
+import org.gobziii.serservice.application.service.SeasonService
 import org.gobziii.serservice.application.service.UserService
 import org.gobziii.serservice.domain.exception.ValidationException
 import org.gobziii.serservice.domain.model.UserStatus
@@ -193,7 +194,8 @@ class UserServiceLeaderboardTest {
             refreshTokenRepository = mock<RefreshTokenJpaRepository>(),
             catalogClient = mock<CatalogClient>(),
             matchClient = mock<MatchClient>(),
-            auditService = mock<AuditService>()
+            auditService = mock<AuditService>(),
+            seasonService = mock<SeasonService>()
         )
     }
 
