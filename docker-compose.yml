@@ -145,11 +145,39 @@ services:
       - "${EVENTS_SERVICE_PORT:-8085}:8085"
     environment:
       SPRING_PROFILES_ACTIVE: docker
+      SPRING_DATASOURCE_URL: jdbc:postgresql://events-postgres:5432/events_db
+      SPRING_DATASOURCE_USERNAME: events_user
+      SPRING_DATASOURCE_PASSWORD: events_pass
+      EVENTS_AUTH_JWT_SECRET: ${EVENTS_AUTH_JWT_SECRET:-replace-this-with-at-least-32-characters-secret}
+      EVENTS_ADMIN_TOKEN: ${EVENTS_ADMIN_TOKEN:-local-admin-token}
+      SPRING_FLYWAY_BASELINE_ON_MIGRATE: "true"
+    depends_on:
+      events-postgres:
+        condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "curl -f http://localhost:8085/actuator/health || exit 1"]
       interval: 30s
       timeout: 10s
       start_period: 120s
+      retries: 5
+    networks:
+      - match-network
+
+  events-postgres:
+    image: postgres:15
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: events_db
+      POSTGRES_USER: events_user
+      POSTGRES_PASSWORD: events_pass
+    ports:
+      - "${EVENTS_POSTGRES_PORT:-5437}:5432"
+    volumes:
+      - events_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U events_user -d events_db"]
+      interval: 10s
+      timeout: 5s
       retries: 5
     networks:
       - match-network
@@ -294,6 +322,7 @@ volumes:
   catalog_postgres_data:
   catalog_redis_data:
   shop_postgres_data:
+  events_postgres_data:
 
 networks:
   match-network:
