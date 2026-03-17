@@ -46,6 +46,9 @@ Backend-платформа для карточной игры (Triple Triad-по
 - Магазин: `BoosterProduct`, `BoosterDropEntry`, `BoosterPurchase`.
 - Сезоны: `Season`, `PlayerSeasonStats`.
 
+ER-диаграмма всех БД:
+- `er.svg` (в корне репозитория) — общая схема всех сервисов.
+
 Где смотреть схему БД:
 - `User Service/src/main/resources/db/migration/`
 - `Match Service/src/main/resources/db/migration/`
