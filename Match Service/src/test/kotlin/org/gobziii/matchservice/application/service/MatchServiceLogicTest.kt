@@ -702,6 +702,60 @@ class MatchServiceLogicTest {
         assertEquals("p1", result.moves.first { it.position == 1 }.playerId,
             "Карта p2 сверху (pos 1) должна быть захвачена")
     }
+
+    @Test
+    fun `makeMove rejects blank moveId`() {
+        val repo = FakeMatchRepository()
+        val service = MatchService(repo, FakeMatchmakingQueue(), NoopPublisher(), FakeBotMatchService(), cardStatsProvider)
+
+        repo.save(match(id = "m-blank-id", currentTurn = "p1"))
+
+        val ex = assertThrows(InvalidMoveException::class.java) {
+            service.makeMove("m-blank-id", Move(moveId = "   ", playerId = "p1", cardId = "a", position = 0))
+        }
+
+        assertTrue(ex.message!!.contains("moveId must not be blank"))
+    }
+
+    @Test
+    fun `makeMove rejects occupied position`() {
+        val repo = FakeMatchRepository()
+        val service = MatchService(repo, FakeMatchmakingQueue(), NoopPublisher(), FakeBotMatchService(), cardStatsProvider)
+
+        repo.save(
+            match(
+                id = "m-pos-taken",
+                moves = mutableListOf(Move(playerId = "p2", cardId = "f", position = 0)),
+                currentTurn = "p1"
+            )
+        )
+
+        val ex = assertThrows(InvalidMoveException::class.java) {
+            service.makeMove("m-pos-taken", Move(playerId = "p1", cardId = "a", position = 0))
+        }
+
+        assertTrue(ex.message!!.contains("already taken"))
+    }
+
+    @Test
+    fun `makeMove rejects card that was already played by same player`() {
+        val repo = FakeMatchRepository()
+        val service = MatchService(repo, FakeMatchmakingQueue(), NoopPublisher(), FakeBotMatchService(), cardStatsProvider)
+
+        repo.save(
+            match(
+                id = "m-card-reuse",
+                moves = mutableListOf(Move(playerId = "p1", cardId = "a", position = 0)),
+                currentTurn = "p1"
+            )
+        )
+
+        val ex = assertThrows(InvalidMoveException::class.java) {
+            service.makeMove("m-card-reuse", Move(playerId = "p1", cardId = "a", position = 1))
+        }
+
+        assertTrue(ex.message!!.contains("already been played"))
+    }
 }
 
 private fun match(

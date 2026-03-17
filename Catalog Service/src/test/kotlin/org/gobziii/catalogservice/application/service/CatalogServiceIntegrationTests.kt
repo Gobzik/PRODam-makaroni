@@ -139,4 +139,67 @@ class CatalogServiceIntegrationTests {
         }
         assertTrue(ex.message!!.contains("not found"))
     }
+
+    @Test
+    fun `create normalizes id and name by trimming`() {
+        val created = catalogService.createCard(
+            CreateCardRequest(
+                id = "  CARD_020  ",
+                name = "  Trim Test  ",
+                rarity = CardRarity.RARE,
+                topPower = 7,
+                rightPower = 6,
+                bottomPower = 7,
+                leftPower = 6
+            )
+        )
+
+        assertEquals("CARD_020", created.id)
+        assertEquals("Trim Test", created.name)
+        assertTrue(cardRepository.findById("CARD_020").isPresent)
+    }
+
+    @Test
+    fun `create fails when rarity constraints are violated`() {
+        val ex = assertThrows(IllegalArgumentException::class.java) {
+            catalogService.createCard(
+                CreateCardRequest(
+                    id = "CARD_030",
+                    name = "Too Strong Common",
+                    rarity = CardRarity.COMMON,
+                    topPower = 8,
+                    rightPower = 6,
+                    bottomPower = 6,
+                    leftPower = 6
+                )
+            )
+        }
+        assertTrue(ex.message!!.contains("Rarity COMMON allows max side value"))
+    }
+
+    @Test
+    fun `patch missing card throws not found`() {
+        val ex = assertThrows(NotFoundException::class.java) {
+            catalogService.patchCard(
+                "CARD_404",
+                PatchCardRequest(
+                    topPower = 5,
+                    rightPower = 5,
+                    bottomPower = 5,
+                    leftPower = 5,
+                    reason = "test",
+                    authorId = "qa"
+                )
+            )
+        }
+        assertTrue(ex.message!!.contains("not found"))
+    }
+
+    @Test
+    fun `delete blank card id throws validation error`() {
+        val ex = assertThrows(IllegalArgumentException::class.java) {
+            catalogService.deleteCard("   ")
+        }
+        assertTrue(ex.message!!.contains("cardId must not be blank"))
+    }
 }

@@ -3,6 +3,7 @@ package org.gobziii.eventsservice.infrastructure.migration
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.sql.DriverManager
+import java.sql.SQLException
 
 class FlywaySeasonMigrationTest {
 
@@ -25,7 +26,16 @@ class FlywaySeasonMigrationTest {
                     .split(Regex(";\\s*(?:\\r?\\n|$)"))
                     .map { it.trim() }
                     .filter { it.isNotBlank() }
-                    .forEach(statement::execute)
+                    .forEach { sql ->
+                        try {
+                            statement.execute(sql)
+                        } catch (ex: SQLException) {
+                            // H2 may reject PostgreSQL partial index syntax used for one-active-season guard.
+                            if (!sql.contains("uidx_season_one_active", ignoreCase = true)) {
+                                throw ex
+                            }
+                        }
+                    }
             }
 
             connection.metaData.getTables(null, null, "season", null).use { seasonTables ->
@@ -37,6 +47,3 @@ class FlywaySeasonMigrationTest {
         }
     }
 }
-
-
-

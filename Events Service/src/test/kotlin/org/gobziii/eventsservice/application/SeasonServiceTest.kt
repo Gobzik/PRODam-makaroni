@@ -10,10 +10,12 @@ import org.gobziii.eventsservice.presentation.dto.UpsertPlayerSeasonStatsRequest
 import org.gobziii.eventsservice.presentation.exception.NotFoundException
 import org.gobziii.eventsservice.presentation.exception.ValidationException
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.anyList
 import org.mockito.Mockito
@@ -166,6 +168,104 @@ class SeasonServiceTest {
             )
         }
     }
+
+    @Test
+    fun `getCurrentSeason coerces top size to minimum 1`() {
+        val season = SeasonEntity(
+            id = "s1",
+            name = "Season 1",
+            startsAt = Instant.parse("2026-03-01T00:00:00Z"),
+            endsAt = Instant.parse("2026-03-31T23:59:59Z"),
+            isActive = true
+        )
+        Mockito.`when`(seasonRepository.findByIsActiveTrue()).thenReturn(season)
+        Mockito.`when`(statsRepository.findBySeasonIdOrderBySeasonRatingDescUsernameAscUserIdAsc("s1")).thenReturn(
+            listOf(
+                PlayerSeasonStatsEntity(seasonId = "s1", userId = "u1", username = "Alice", seasonRating = 1300),
+                PlayerSeasonStatsEntity(seasonId = "s1", userId = "u2", username = "Bob", seasonRating = 1200)
+            )
+        )
+
+        val response = service.getCurrentSeason("u1", 0)
+
+        assertEquals(1, response.topPlayers.size)
+        assertEquals("u1", response.topPlayers.first().userId)
+    }
+
+    @Test
+    fun `upsertAdminSeason validates season date range`() {
+        assertThrows<ValidationException> {
+            service.upsertAdminSeason(
+                AdminUpsertSeasonRequest(
+                    name = "Broken season",
+                    startsAt = Instant.parse("2026-05-01T00:00:00Z"),
+                    endsAt = Instant.parse("2026-05-01T00:00:00Z")
+                )
+            )
+        }
+    }
+
+    @Test
+    fun `upsertPlayerStats throws not found when no active season`() {
+        Mockito.`when`(seasonRepository.findByIsActiveTrue()).thenReturn(null)
+
+        assertThrows<NotFoundException> {
+            service.upsertPlayerStats(
+                UpsertPlayerSeasonStatsRequest(
+                    userId = "u1",
+                    username = "Alice",
+                    seasonRating = 1000,
+                    seasonWins = 1,
+                    seasonLosses = 0,
+                    seasonMatchesPlayed = 1
+                )
+            )
+        }
+    }
+
+    @Test
+    fun `upsertPlayerStats normalizes username and avatar`() {
+        val season = SeasonEntity(
+            id = "s1",
+            name = "Season 1",
+            startsAt = Instant.parse("2026-03-01T00:00:00Z"),
+            endsAt = Instant.parse("2026-03-31T23:59:59Z"),
+            isActive = true
+        )
+        val existing = PlayerSeasonStatsEntity(
+            seasonId = "s1",
+            userId = "u1",
+            username = "Old",
+            avatarUrl = "https://old",
+            seasonRating = 900,
+            seasonWins = 1,
+            seasonLosses = 2,
+            seasonMatchesPlayed = 3
+        )
+        Mockito.`when`(seasonRepository.findByIsActiveTrue()).thenReturn(season)
+        Mockito.`when`(statsRepository.findBySeasonIdAndUserId("s1", "u1")).thenReturn(existing)
+        Mockito.doAnswer { it.arguments[0] }
+            .`when`(statsRepository)
+            .save(any(PlayerSeasonStatsEntity::class.java))
+
+        service.upsertPlayerStats(
+            UpsertPlayerSeasonStatsRequest(
+                userId = "u1",
+                username = "  Alice  ",
+                avatarUrl = "   ",
+                seasonRating = 1111,
+                seasonWins = 10,
+                seasonLosses = 5,
+                seasonMatchesPlayed = 15
+            )
+        )
+
+        val captor = ArgumentCaptor.forClass(PlayerSeasonStatsEntity::class.java)
+        Mockito.verify(statsRepository).save(captor.capture())
+        val saved = captor.value
+        assertNotNull(saved)
+        assertEquals("Alice", saved.username)
+        assertNull(saved.avatarUrl)
+        assertEquals(1111, saved.seasonRating)
+    }
 }
-
-
