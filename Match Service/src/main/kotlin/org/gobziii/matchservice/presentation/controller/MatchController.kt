@@ -73,7 +73,7 @@ class MatchController(
                     targetDeckCards = friendContext.friendDeckCards,
                     targetMmr = friendContext.friendMmr,
                     timestamp = Instant.now(),
-                    requestedModifiers = request.modifiers,
+                    requestedModifiers = null,
                     requestedBotDifficulty = null
                 )
             }
@@ -89,7 +89,7 @@ class MatchController(
                     gameMode = effectiveGameMode,
                     startWithBot = request?.startWithBot == true,
                     timestamp = Instant.now(),
-                    requestedModifiers = if (effectiveGameMode == MatchGameMode.BOT) request?.modifiers else null,
+                    requestedModifiers = null,
                     requestedBotDifficulty = if (effectiveGameMode == MatchGameMode.BOT) request?.botDifficulty else null
                 )
             }

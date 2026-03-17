@@ -608,10 +608,9 @@ class MatchService(
 
     private enum class Direction { UP, RIGHT, DOWN, LEFT }
 
-    /** Resolves modifiers: если null — без модификаторов, если список — валидирует и использует. */
+    /** Всегда генерирует случайные модификаторы — выбор пользователя игнорируется. */
     private fun resolveModifiers(requested: List<String>?): List<String> =
-        if (requested == null) emptyList()
-        else matchModifiersService.validateModifiers(requested)
+        matchModifiersService.randomModifiers()
 
     private fun getNextPlayer(match: Match, currentPlayerId: String): String {
         return if (currentPlayerId == match.player1Id) {
