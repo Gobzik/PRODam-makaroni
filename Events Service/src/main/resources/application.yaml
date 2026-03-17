@@ -1,3 +1,13 @@
 spring:
   application:
     name: Events Service
+
+server:
+  port: 8085
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+

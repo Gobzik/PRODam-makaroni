@@ -21,6 +21,7 @@ import org.gobziii.catalogservice.presentation.dto.PatchCardRequest
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.validation.annotation.Validated
+import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PatchMapping
 import org.springframework.web.bind.annotation.PathVariable
@@ -49,6 +50,7 @@ import org.springframework.web.multipart.MultipartFile
         - `GET /cards/{id}` — одна карта по ID
         - `POST /admin/cards` — добавить новую карту
         - `PATCH /admin/cards/{id}` — изменить параметры карты (балансный патч)
+        - `DELETE /admin/cards/{id}` — удалить карту из каталога
     """
 )
 class CatalogController(
@@ -128,6 +130,28 @@ class CatalogController(
         @Parameter(description = "Файл изображения (png/jpeg/webp)", required = true)
         @RequestPart("file") file: MultipartFile
     ): CardResponse = catalogService.uploadCardArtwork(cardId, file)
+
+    @DeleteMapping("/admin/cards/{cardId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(
+        summary = "Удалить карту",
+        description = "Удаляет карту из общего каталога. Требует Bearer JWT.",
+        security = [SecurityRequirement(name = "bearerAuth")]
+    )
+    @ApiResponses(
+        ApiResponse(responseCode = "204", description = "Карта удалена"),
+        ApiResponse(responseCode = "401", description = "Отсутствует или невалиден JWT",
+            content = [Content(schema = Schema(implementation = ErrorResponse::class))]),
+        ApiResponse(responseCode = "404", description = "Карта не найдена",
+            content = [Content(schema = Schema(implementation = ErrorResponse::class))])
+    )
+    fun deleteCard(
+        @Parameter(description = "ID карты", required = true, example = "CARD_001")
+        @PathVariable cardId: String,
+        @Parameter(hidden = true) @RequestAttribute("userId") userId: String
+    ) {
+        catalogService.deleteCard(cardId)
+    }
 
     // ─── Public ───────────────────────────────────────────────────────────────
 

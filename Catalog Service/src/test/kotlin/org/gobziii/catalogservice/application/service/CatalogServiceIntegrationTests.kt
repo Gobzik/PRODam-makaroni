@@ -5,6 +5,7 @@ import org.gobziii.catalogservice.infrastructure.persistence.entity.CardEntity
 import org.gobziii.catalogservice.infrastructure.persistence.repository.CardJpaRepository
 import org.gobziii.catalogservice.presentation.dto.CreateCardRequest
 import org.gobziii.catalogservice.presentation.dto.PatchCardRequest
+import org.gobziii.catalogservice.presentation.exception.NotFoundException
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -122,5 +123,20 @@ class CatalogServiceIntegrationTests {
             catalogService.uploadCardArtwork("CARD_001", file)
         }
         assertTrue(ex.message!!.contains("disabled"))
+    }
+
+    @Test
+    fun `delete removes card from catalog`() {
+        catalogService.deleteCard("CARD_001")
+
+        assertTrue(cardRepository.findById("CARD_001").isEmpty)
+    }
+
+    @Test
+    fun `delete missing card throws not found`() {
+        val ex = assertThrows(NotFoundException::class.java) {
+            catalogService.deleteCard("CARD_999")
+        }
+        assertTrue(ex.message!!.contains("not found"))
     }
 }

@@ -135,6 +135,25 @@ services:
     networks:
       - match-network
 
+  events-service:
+    build:
+      context: ./Events Service
+      dockerfile: Dockerfile
+    image: events-service:latest
+    restart: unless-stopped
+    ports:
+      - "${EVENTS_SERVICE_PORT:-8085}:8085"
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8085/actuator/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      start_period: 120s
+      retries: 5
+    networks:
+      - match-network
+
   postgres:
     image: postgres:15
     restart: unless-stopped

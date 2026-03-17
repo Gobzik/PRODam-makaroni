@@ -163,6 +163,21 @@ class CatalogService(
     }
 
     @Transactional
+    fun deleteCard(cardId: String) {
+        val normalizedId = cardId.trim()
+        if (normalizedId.isBlank()) {
+            throw IllegalArgumentException("cardId must not be blank")
+        }
+
+        val card = cardRepository.findById(normalizedId)
+            .orElseThrow { NotFoundException("Card '$normalizedId' not found") }
+
+        artworkStorageService.delete(card.artworkObjectKey)
+        cardRepository.delete(card)
+        cacheService.evictByCardId(normalizedId)
+    }
+
+    @Transactional
     fun getCardsByIds(ids: List<String>): List<CardResponse> {
         if (ids.isEmpty()) return emptyList()
         return cardRepository.findAllById(ids).map { it.toResponse() }

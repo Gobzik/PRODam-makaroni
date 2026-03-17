@@ -19,4 +19,8 @@ services:
     build:
       context: ./Shop Service
       dockerfile: Dockerfile.deploy
+  events-service:
+    build:
+      context: ./Events Service
+      dockerfile: Dockerfile.deploy
 
