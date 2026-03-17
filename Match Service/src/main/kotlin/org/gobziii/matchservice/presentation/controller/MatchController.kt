@@ -97,6 +97,19 @@ class MatchController(
 
         val result = matchUseCase.findMatch(matchmakingRequest)
 
+        if (result.startsWith("INVITE_SENT:")) {
+            val inviteId = result.removePrefix("INVITE_SENT:")
+            return ResponseEntity.ok(
+                MatchmakingResponseDTO(
+                    status = "INVITE_SENT",
+                    matchId = null,
+                    message = "Friend invite sent",
+                    inviteId = inviteId,
+                    gameMode = effectiveGameMode
+                )
+            )
+        }
+
         return if (result == "QUEUED") {
             ResponseEntity.ok(
                 MatchmakingResponseDTO(
@@ -116,6 +129,47 @@ class MatchController(
                 )
             )
         }
+    }
+
+    @GetMapping("/friend/invites/incoming")
+    @Operation(summary = "Входящие приглашения в дружеский матч")
+    fun getIncomingFriendInvites(
+        @Parameter(hidden = true) @RequestAttribute("userId") playerId: String
+    ): ResponseEntity<List<FriendInviteResponseDTO>> {
+        val invites = matchUseCase.getIncomingFriendInvites(playerId).map { it.toDto() }
+        return ResponseEntity.ok(invites)
+    }
+
+    @PostMapping("/friend/invites/{inviteId}/accept")
+    @Operation(summary = "Принять приглашение в дружеский матч")
+    fun acceptFriendInvite(
+        @PathVariable inviteId: String,
+        @Parameter(hidden = true) @RequestAttribute("userId") playerId: String
+    ): ResponseEntity<MatchmakingResponseDTO> {
+        val matchId = matchUseCase.acceptFriendInvite(inviteId, playerId)
+        return ResponseEntity.ok(
+            MatchmakingResponseDTO(
+                status = "MATCH_FOUND",
+                matchId = matchId,
+                message = "Friend match created",
+                gameMode = MatchGameMode.FRIEND
+            )
+        )
+    }
+
+    @PostMapping("/friend/invites/{inviteId}/reject")
+    @Operation(summary = "Отклонить приглашение в дружеский матч")
+    fun rejectFriendInvite(
+        @PathVariable inviteId: String,
+        @Parameter(hidden = true) @RequestAttribute("userId") playerId: String
+    ): ResponseEntity<CancelMatchmakingResponseDTO> {
+        val rejected = matchUseCase.rejectFriendInvite(inviteId, playerId)
+        return ResponseEntity.ok(
+            CancelMatchmakingResponseDTO(
+                status = if (rejected) "REJECTED" else "NOT_PENDING",
+                message = if (rejected) "Friend invite rejected" else "Invite already processed"
+            )
+        )
     }
 
     @DeleteMapping("/matchmaking")

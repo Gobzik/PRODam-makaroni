@@ -491,6 +491,95 @@ class MatchServiceLogicTest {
         }
     }
 
+    @Test
+    fun `friend invite creates match only after accept`() {
+        val repo = FakeMatchRepository()
+        val service = MatchService(repo, FakeMatchmakingQueue(), NoopPublisher(), FakeBotMatchService(repo), cardStatsProvider)
+
+        val inviteId = service.createFriendInvite(
+            MatchmakingRequest(
+                playerId = "p1",
+                deckId = "d1",
+                deckCards = listOf("a", "b", "c", "d", "e"),
+                mmr = 1200,
+                gameMode = org.gobziii.matchservice.domain.model.MatchGameMode.FRIEND,
+                targetPlayerId = "p2",
+                targetDeckId = "d2",
+                targetDeckCards = listOf("f", "g", "h", "i", "j"),
+                targetMmr = 1100
+            )
+        )
+
+        assertTrue(inviteId.isNotBlank())
+        assertTrue(service.getIncomingFriendInvites("p2").any { it.id == inviteId })
+
+        val matchId = service.acceptFriendInvite(inviteId, "p2")
+        val created = repo.findById(matchId)!!
+
+        assertEquals(org.gobziii.matchservice.domain.model.MatchGameMode.FRIEND, created.gameMode)
+        assertEquals("p1", created.player1Id)
+        assertEquals("p2", created.player2Id)
+    }
+
+    @Test
+    fun `friend invite cannot be accepted by non-invited player`() {
+        val service = MatchService(
+            FakeMatchRepository(),
+            FakeMatchmakingQueue(),
+            NoopPublisher(),
+            FakeBotMatchService(),
+            cardStatsProvider
+        )
+
+        val inviteId = service.createFriendInvite(
+            MatchmakingRequest(
+                playerId = "p1",
+                deckId = "d1",
+                deckCards = listOf("a", "b", "c", "d", "e"),
+                mmr = 1200,
+                gameMode = org.gobziii.matchservice.domain.model.MatchGameMode.FRIEND,
+                targetPlayerId = "p2",
+                targetDeckId = "d2",
+                targetDeckCards = listOf("f", "g", "h", "i", "j"),
+                targetMmr = 1100
+            )
+        )
+
+        assertThrows(MatchmakingException::class.java) {
+            service.acceptFriendInvite(inviteId, "p3")
+        }
+    }
+
+    @Test
+    fun `friend invite reject prevents further accept`() {
+        val service = MatchService(
+            FakeMatchRepository(),
+            FakeMatchmakingQueue(),
+            NoopPublisher(),
+            FakeBotMatchService(),
+            cardStatsProvider
+        )
+
+        val inviteId = service.createFriendInvite(
+            MatchmakingRequest(
+                playerId = "p1",
+                deckId = "d1",
+                deckCards = listOf("a", "b", "c", "d", "e"),
+                mmr = 1200,
+                gameMode = org.gobziii.matchservice.domain.model.MatchGameMode.FRIEND,
+                targetPlayerId = "p2",
+                targetDeckId = "d2",
+                targetDeckCards = listOf("f", "g", "h", "i", "j"),
+                targetMmr = 1100
+            )
+        )
+
+        assertTrue(service.rejectFriendInvite(inviteId, "p2"))
+        assertThrows(MatchmakingException::class.java) {
+            service.acceptFriendInvite(inviteId, "p2")
+        }
+    }
+
     // ─── Capture direction tests ──────────────────────────────────────────────
 
     /**

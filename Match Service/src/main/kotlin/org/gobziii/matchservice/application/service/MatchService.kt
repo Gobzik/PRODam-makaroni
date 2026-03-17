@@ -10,6 +10,8 @@ import org.gobziii.matchservice.domain.exception.MatchNotFoundException
 import org.gobziii.matchservice.domain.exception.MatchmakingException
 import org.gobziii.matchservice.domain.exception.NotYourTurnException
 import org.gobziii.matchservice.domain.exception.MatchOperationException
+import org.gobziii.matchservice.domain.model.FriendMatchInvite
+import org.gobziii.matchservice.domain.model.FriendMatchInviteStatus
 import org.gobziii.matchservice.domain.model.Match
 import org.gobziii.matchservice.domain.model.MatchGameMode
 import org.gobziii.matchservice.domain.model.MatchResult
@@ -21,6 +23,8 @@ import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.random.Random
 
 @Service
@@ -44,6 +48,7 @@ class MatchService(
     }
 
     private val logger = LoggerFactory.getLogger(javaClass)
+    private val friendInvites = ConcurrentHashMap<String, FriendMatchInvite>()
 
     override fun findMatch(request: MatchmakingRequest): String {
         logger.debug("Player {} searching for match with MMR {}", request.playerId, request.mmr)
@@ -73,30 +78,8 @@ class MatchService(
             }
 
             MatchGameMode.FRIEND -> {
-                val friendId = request.targetPlayerId
-                    ?: throw MatchmakingException("Friend player id is required for FRIEND mode")
-                val friendDeck = request.targetDeckCards
-                    ?: throw MatchmakingException("Friend deck is required for FRIEND mode")
-                val friendMmr = request.targetMmr ?: 1000
-                val friendDeckId = request.targetDeckId ?: "friend-deck"
-
-                validateDeck(friendDeck)
-                if (friendId == request.playerId) {
-                    throw MatchmakingException("Cannot start FRIEND match with yourself")
-                }
-                if (matchRepository.findActiveMatches(friendId).isNotEmpty()) {
-                    throw MatchmakingException("Friend already has an active match")
-                }
-
-                val friendRequest = MatchmakingRequest(
-                    playerId = friendId,
-                    deckId = friendDeckId,
-                    deckCards = friendDeck,
-                    mmr = friendMmr,
-                    gameMode = MatchGameMode.FRIEND,
-                    timestamp = request.timestamp
-                )
-                return createMatch(request, friendRequest, MatchGameMode.FRIEND)
+                val inviteId = createFriendInvite(request)
+                return "INVITE_SENT:$inviteId"
             }
 
             MatchGameMode.MATCHMAKING -> {
@@ -115,6 +98,102 @@ class MatchService(
             logger.debug("Player {} added to matchmaking queue", request.playerId)
             "QUEUED"
         }
+    }
+
+    override fun createFriendInvite(request: MatchmakingRequest): String {
+        if (request.gameMode != MatchGameMode.FRIEND) {
+            throw MatchmakingException("Friend invite requires FRIEND mode")
+        }
+
+        validateDeck(request.deckCards)
+        if (matchRepository.findActiveMatches(request.playerId).isNotEmpty()) {
+            throw MatchmakingException("Player already has an active match")
+        }
+
+        val friendId = request.targetPlayerId
+            ?: throw MatchmakingException("Friend player id is required for FRIEND mode")
+        val friendDeck = request.targetDeckCards
+            ?: throw MatchmakingException("Friend deck is required for FRIEND mode")
+        validateDeck(friendDeck)
+
+        if (friendId == request.playerId) {
+            throw MatchmakingException("Cannot start FRIEND match with yourself")
+        }
+        if (matchRepository.findActiveMatches(friendId).isNotEmpty()) {
+            throw MatchmakingException("Friend already has an active match")
+        }
+
+        val hasPendingBetweenPair = friendInvites.values.any {
+            it.status == FriendMatchInviteStatus.PENDING &&
+                ((it.challengerId == request.playerId && it.targetPlayerId == friendId) ||
+                    (it.challengerId == friendId && it.targetPlayerId == request.playerId))
+        }
+        if (hasPendingBetweenPair) {
+            throw MatchmakingException("Friend invite between players is already pending")
+        }
+
+        val invite = FriendMatchInvite(
+            id = UUID.randomUUID().toString(),
+            challengerId = request.playerId,
+            targetPlayerId = friendId,
+            request = request,
+            createdAt = Instant.now(),
+            status = FriendMatchInviteStatus.PENDING
+        )
+        friendInvites[invite.id] = invite
+        return invite.id
+    }
+
+    override fun getIncomingFriendInvites(playerId: String): List<FriendMatchInvite> {
+        return friendInvites.values
+            .asSequence()
+            .filter { it.targetPlayerId == playerId && it.status == FriendMatchInviteStatus.PENDING }
+            .sortedByDescending { it.createdAt }
+            .toList()
+    }
+
+    override fun acceptFriendInvite(inviteId: String, playerId: String): String {
+        val invite = friendInvites[inviteId]
+            ?: throw MatchmakingException("Friend invite not found")
+        if (invite.status != FriendMatchInviteStatus.PENDING) {
+            throw MatchmakingException("Friend invite is not pending")
+        }
+        if (invite.targetPlayerId != playerId) {
+            throw MatchmakingException("Only invited player can accept this invite")
+        }
+
+        if (matchRepository.findActiveMatches(invite.challengerId).isNotEmpty()) {
+            throw MatchmakingException("Challenger already has an active match")
+        }
+        if (matchRepository.findActiveMatches(invite.targetPlayerId).isNotEmpty()) {
+            throw MatchmakingException("Invited player already has an active match")
+        }
+
+        val request1 = invite.request
+        val friendRequest = MatchmakingRequest(
+            playerId = invite.targetPlayerId,
+            deckId = request1.targetDeckId ?: "friend-deck",
+            deckCards = request1.targetDeckCards ?: throw MatchmakingException("Friend deck is required for FRIEND mode"),
+            mmr = request1.targetMmr ?: 1000,
+            gameMode = MatchGameMode.FRIEND,
+            timestamp = Instant.now()
+        )
+
+        val matchId = createMatch(request1, friendRequest, MatchGameMode.FRIEND)
+        friendInvites[inviteId] = invite.copy(status = FriendMatchInviteStatus.ACCEPTED)
+        return matchId
+    }
+
+    override fun rejectFriendInvite(inviteId: String, playerId: String): Boolean {
+        val invite = friendInvites[inviteId] ?: return false
+        if (invite.targetPlayerId != playerId) {
+            throw MatchmakingException("Only invited player can reject this invite")
+        }
+        if (invite.status != FriendMatchInviteStatus.PENDING) {
+            return false
+        }
+        friendInvites[inviteId] = invite.copy(status = FriendMatchInviteStatus.REJECTED)
+        return true
     }
 
     override fun cancelMatchmaking(playerId: String): Boolean {
