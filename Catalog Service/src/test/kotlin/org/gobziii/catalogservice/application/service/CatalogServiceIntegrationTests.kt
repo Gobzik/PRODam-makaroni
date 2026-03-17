@@ -16,7 +16,7 @@ import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.mock.web.MockMultipartFile
 
-@SpringBootTest
+@SpringBootTest(properties = ["catalog.storage.enabled=false"])
 @ActiveProfiles("test")
 class CatalogServiceIntegrationTests {
     @Autowired
