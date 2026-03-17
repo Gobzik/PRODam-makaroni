@@ -150,7 +150,6 @@ services:
       SPRING_DATASOURCE_PASSWORD: events_pass
       EVENTS_AUTH_JWT_SECRET: ${EVENTS_AUTH_JWT_SECRET:-replace-this-with-at-least-32-characters-secret}
       EVENTS_ADMIN_TOKEN: ${EVENTS_ADMIN_TOKEN:-local-admin-token}
-      SPRING_FLYWAY_BASELINE_ON_MIGRATE: "true"
     depends_on:
       events-postgres:
         condition: service_healthy
